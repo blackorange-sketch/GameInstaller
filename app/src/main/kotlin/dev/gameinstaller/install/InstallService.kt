@@ -1,6 +1,7 @@
 package dev.gameinstaller.install
 
 import android.app.Notification
+import android.app.PendingIntent
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
@@ -54,8 +55,7 @@ class InstallService : Service() {
             wake?.release()
             stopForeground(STOP_FOREGROUND_REMOVE)
             val s = InstallState.snap
-            getSystemService(NotificationManager::class.java)
-                .notify(NOTIF_ID + 1, notification(if (s.error == null) "Встановлення завершено" else "Помилка: ${s.error}", if (s.error == null) 100 else -1, ongoing = false))
+            postDone(if (s.error == null) "Встановлення завершено" else "Помилка: ${s.error}")
             stopSelf()
         }
         return START_NOT_STICKY
@@ -81,11 +81,27 @@ class InstallService : Service() {
             wake?.release()
             stopForeground(STOP_FOREGROUND_REMOVE)
             val s = InstallState.snap
-            getSystemService(NotificationManager::class.java)
-                .notify(NOTIF_ID + 1, notification(if (s.error == null) "Образи скопійовано" else "Помилка: ${s.error}", if (s.error == null) 100 else -1, ongoing = false))
+            postDone(if (s.error == null) "Образи скопійовано" else "Помилка: ${s.error}")
             stopSelf()
         }
         return START_NOT_STICKY
+    }
+
+    /** Підсумкове сповіщення: знімається свайпом, дотиком і саме через 10 хвилин; прогрес-сповіщення прибираємо явно. */
+    private fun postDone(text: String) {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.cancel(NOTIF_ID)
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        nm.notify(DONE_ID, NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("GameInstaller")
+            .setContentText(text)
+            .setOngoing(false)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .setTimeoutAfter(10 * 60 * 1000L)
+            .build())
     }
 
     private fun notification(text: String, percent: Int, ongoing: Boolean = true): Notification {
@@ -115,6 +131,7 @@ class InstallService : Service() {
         const val ACTION_CANCEL = "dev.gameinstaller.CANCEL"
         private const val CHANNEL = "install"
         private const val NOTIF_ID = 1
+        const val DONE_ID = 2
 
         fun start(ctx: Context, archives: List<String>, passwords: List<String>, dest: String, setupRel: String?, srcDir: String?, isos: List<String>? = null, inner: String = "") {
             val i = Intent(ctx, InstallService::class.java)

@@ -204,7 +204,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); InstallState.addListener(listener) }
+    override fun onStart() {
+        super.onStart(); InstallState.addListener(listener)
+        if (!InstallState.snap.running) getSystemService(android.app.NotificationManager::class.java).cancel(InstallService.DONE_ID)
+    }
     override fun onStop() {
         super.onStop(); InstallState.removeListener(listener)
         choiceDialog?.dismiss(); choiceDialog = null; shownPlan = null   // якщо вибір ще чекає, діалог покажеться знову в onStart
