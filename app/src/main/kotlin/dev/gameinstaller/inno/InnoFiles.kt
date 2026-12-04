@@ -44,7 +44,7 @@ class InnoSetup(
     fun packTable(): List<Pair<String, String>> {
         if (code.isEmpty()) return emptyList()
         val text = String(code, Charsets.ISO_8859_1)
-        val re = Regex("""(\\[\x20-\x7e]*?\.w3speech)[^\x20-\x7e]+([A-Za-z0-9_]+\.w3speech(?:\.\d+)?)(?![\x20-\x7e])""")
+        val re = Regex("""(\\[\x20-\x7e]*?\.w3speech).{1,40}?([A-Za-z0-9_]+\.w3speech(?:\.\d+)?)(?![\x20-\x7e])""", RegexOption.DOT_MATCHES_ALL)
         return re.findAll(text).map { it.groupValues[1].removePrefix("\\") to it.groupValues[2] }.toList()
     }
 }
