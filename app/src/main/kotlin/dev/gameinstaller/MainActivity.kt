@@ -181,6 +181,17 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(ScrollView(this).apply { addView(root) })
         if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
+        val tr = File(filesDir, "trace.txt")
+        if (tr.exists() && tr.length() > 0 && !File(filesDir, "crash.txt").exists()) {
+            var info = ""
+            if (Build.VERSION.SDK_INT >= 30) try {
+                val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+                info = am.getHistoricalProcessExitReasons(packageName, 0, 3).joinToString("\n") {
+                    "вихід: причина=${it.reason} статус=${it.status} ${it.description ?: ""} (RSS ${it.rss shr 20} МБ)"
+                }
+            } catch (_: Throwable) { }
+            logView.text = "ОСТАННІ КРОКИ АНАЛІЗУ (застосунок закрився без помилки):\n" + tr.readText().takeLast(3000) + "\n" + info
+        }
         File(filesDir, "crash.txt").takeIf { it.exists() }?.let { f ->
             logView.text = "КРАХ ПІД ЧАС МИНУЛОГО ЗАПУСКУ:\n" + f.readText().take(6000)
             f.delete()
@@ -301,9 +312,13 @@ class MainActivity : AppCompatActivity() {
 
     /** Аналіз одного інсталятора [setupRel] у fs (fs вказує на папку, де він лежить). */
     private fun analyzeFs(fs: SourceFs, setupRel: String, isoFiles: List<File>, inner: String, srcRoot: File?): Analysis {
+        Trace.t("analyzeFs $setupRel")
         val h = InnoHeader.load(fs.readHead(setupRel, dev.gameinstaller.install.HEAD_MAX))
+        Trace.t("заголовок Inno прочитано: ${h.header.size} байт")
         val info = ScriptScan.scan(h.setupId, h.header)
+        Trace.t("scan: архівів ${info.archives.size}")
         val setup = runCatching { InnoFiles.parse(h) }.getOrNull()
+        Trace.t("parse: ${setup != null}")
         val inno = setup?.appFiles().orEmpty()
         val ext = setup?.let { ExternalCopier.plan(it) }.orEmpty()
         require(info.archives.isNotEmpty() || inno.isNotEmpty() || ext.isNotEmpty()) {
@@ -311,6 +326,7 @@ class MainActivity : AppCompatActivity() {
         }
         val missing = info.archives.filter { !fs.exists(it.file) }
         require(missing.isEmpty()) { "Бракує файлів: " + missing.joinToString { it.file } + if (isoFiles.isNotEmpty()) ". Додайте інший образ?" else "" }
+        Trace.t("перевірки пройдено")
         val msg = buildString {
             appendLine(info.title)
             appendLine("Інсталятор: ${if (inner.isEmpty()) "" else "$inner/"}$setupRel")
@@ -373,6 +389,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun analyzeSource(dir: File?, isoFiles: List<File> = emptyList()) {
         srcInfo.text = "Аналізую…"
+        Trace.reset(); Trace.t("початок аналізу ${dir?.path ?: isoFiles.joinToString { it.name }}")
         thread {
             val cands = try {
                 if (isoFiles.isNotEmpty()) analyzeIso(isoFiles) else analyze(dir!!)

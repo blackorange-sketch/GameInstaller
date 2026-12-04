@@ -7,6 +7,7 @@ import java.io.File
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        Trace.file = File(filesDir, "trace.txt")
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             try {

@@ -22,7 +22,7 @@ interface SourceFs {
 }
 
 /** Скільки байт початку exe читаємо для розбору заголовка Inno. */
-const val HEAD_MAX = 64 * 1024 * 1024
+const val HEAD_MAX = 24 * 1024 * 1024
 
 fun normRel(s: String): String = s.replace('\\', '/').trim('/').replace(Regex("/+"), "/")
 
@@ -128,6 +128,7 @@ fun findInstallerExes(fs: SourceFs, check: (ByteArray) -> String?): InstallerSea
     val ok = ArrayList<String>()
     for (name in exes.take(12)) {
         val size = fs.size(name)
+        dev.gameinstaller.Trace.t("exe $name, ${size shr 10} КБ")
         val err = try { check(fs.readHead(name, HEAD_MAX)) } catch (e: Throwable) { "читання: ${e.message}" }
         if (err == null) ok.add(name) else rep.append("$name (${size shr 10} КБ): $err; ")
     }
