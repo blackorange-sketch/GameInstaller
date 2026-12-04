@@ -11,6 +11,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import dev.gameinstaller.MainActivity
 import java.io.File
 import kotlin.concurrent.thread
 
