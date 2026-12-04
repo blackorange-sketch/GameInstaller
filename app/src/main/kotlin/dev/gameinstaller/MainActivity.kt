@@ -182,7 +182,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(ScrollView(this).apply { addView(root) })
         if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
         val tr = File(filesDir, "trace.txt")
-        if (tr.exists() && tr.length() > 0 && !File(filesDir, "crash.txt").exists()) {
+        if (tr.exists() && tr.length() > 0 && !File(filesDir, "crash.txt").exists() && !tr.readText().contains("ЗАВЕРШЕНО")) {
             var info = ""
             if (Build.VERSION.SDK_INT >= 30) try {
                 val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
@@ -394,6 +394,7 @@ class MainActivity : AppCompatActivity() {
             val cands = try {
                 if (isoFiles.isNotEmpty()) analyzeIso(isoFiles) else analyze(dir!!)
             } catch (e: Throwable) {
+                Trace.t("ЗАВЕРШЕНО (помилка)")
                 runOnUiThread { srcInfo.text = "Помилка: ${e.javaClass.simpleName}: ${e.message}"; scan = null; jobsPaths = emptyList(); innoFileCount = 0; refresh() }
                 return@thread
             }
@@ -411,7 +412,8 @@ class MainActivity : AppCompatActivity() {
     private fun applyCand(c: Cand, dir: File?, isoFiles: List<File>) {
         srcInfo.text = "Аналізую…"
         thread {
-            val r = try { analyzeFs(c.fs, c.rel, isoFiles, c.inner, c.srcRoot) } catch (e: Throwable) {
+            val r = try { analyzeFs(c.fs, c.rel, isoFiles, c.inner, c.srcRoot).also { Trace.t("ЗАВЕРШЕНО") } } catch (e: Throwable) {
+                Trace.t("ЗАВЕРШЕНО (помилка)")
                 runOnUiThread { srcInfo.text = "Помилка: ${e.javaClass.simpleName}: ${e.message}"; scan = null; jobsPaths = emptyList(); innoFileCount = 0; refresh() }
                 return@thread
             }
