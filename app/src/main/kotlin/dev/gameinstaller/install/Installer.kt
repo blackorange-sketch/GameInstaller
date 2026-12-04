@@ -163,15 +163,14 @@ class Installer(private val ctx: Context) {
                             "Мало місця: потрібно ${PathUtil.human(total)}, вільно ${PathUtil.human(StatFs(destDir.path).availableBytes)}"
                         }
                         InstallState.log("Файлів у контейнері інсталятора: ${items.size}, ${PathUtil.human(total)}")
-                        var doneB = 0L
+                        val doneB = java.util.concurrent.atomic.AtomicLong()
                         var lastPct = -1
                         InstallState.update(phase = "Розпаковую файли інсталятора…")
                         val n = InnoExtractor.extractApp({ name ->
                             fs.find(innerDir, name, false).firstOrNull()?.let { local(if (innerDir.isEmpty()) it else "$innerDir/$it") }
                         }, base, setup, destDir, { }, { cancelled }) { b ->
-                            doneB += b
-                            val pct = (doneB * 100 / total).toInt().coerceIn(0, 99)
-                            if (pct != lastPct) { lastPct = pct; InstallState.update(percent = pct) }
+                            val pct = (doneB.addAndGet(b) * 100 / total).toInt().coerceIn(0, 99)
+                            synchronized(doneB) { if (pct != lastPct) { lastPct = pct; InstallState.update(percent = pct) } }
                         }
                         InstallState.log("Файлів із контейнера інсталятора: $n")
                     }

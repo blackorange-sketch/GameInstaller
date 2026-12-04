@@ -113,13 +113,16 @@ object InnoExtractor {
         val items = setup.appFiles()
         if (items.isEmpty()) return 0
         // групуємо за чанками (слайс + зсув), щоб розпаковувати кожен чанк один раз
-        val byChunk = items.groupBy { it.second.slice to it.second.offset }
-        var count = 0
-        for ((key, list) in byChunk) {
-            if (cancelled()) return count
+        val byChunk = items.groupBy { it.second.slice to it.second.offset }.entries.toList()
+        val count = java.util.concurrent.atomic.AtomicInteger()
+        val lock = Any()
+        val failure = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
+
+        fun doChunk(key: Pair<Int, Long>, list: List<Pair<String, DataEntry>>) {
+            if (cancelled() || failure.get() != null) return
             val sliceFile = sliceName(base, key.first, setup.slicesPerDisk)
             // GOG та інші: файли слайсів називаються base-1.bin, base-2.bin… попри slices_per_disk > 1
-            val slice = openSlice(sliceFile) ?: openSlice("$base-${key.first + 1}.bin")
+            val slice = synchronized(lock) { openSlice(sliceFile) ?: openSlice("$base-${key.first + 1}.bin") }
                 ?: throw IOException("Немає файлу $sliceFile (або $base-${key.first + 1}.bin)")
             val first = list.first().second
             require(!first.encrypted) { "Зашифровані дані Inno не підтримуються" }
@@ -129,12 +132,12 @@ object InnoExtractor {
                 val sorted = list.sortedBy { it.second.foffset }
                 val written = HashMap<Long, File>()      // кілька записів можуть вказувати на одні дані
                 for ((rel, e) in sorted) {
-                    if (cancelled()) return count
+                    if (cancelled() || failure.get() != null) return
                     val out = File(destDir, rel.replace('\\', '/'))
                     require(out.canonicalPath.startsWith(destDir.canonicalPath)) { "Небезпечний шлях: $rel" }
                     out.parentFile?.mkdirs()
                     val prev = written[e.foffset]
-                    if (prev != null) { prev.copyTo(out, overwrite = true); count++; continue }
+                    if (prev != null) { prev.copyTo(out, overwrite = true); count.incrementAndGet(); continue }
                     if (e.foffset > pos) { skipFully(stream, e.foffset - pos); pos = e.foffset }
                     require(e.foffset == pos) { "Порядок файлів у чанку порушено" }
                     val sha = MessageDigest.getInstance("SHA-1")
@@ -157,11 +160,36 @@ object InnoExtractor {
                     onBytes(e.size)
                     require(sha.digest().contentEquals(e.sha1)) { "Не збігається SHA-1: $rel" }
                     written[e.foffset] = out
-                    count++
+                    count.incrementAndGet()
                     log(rel)
                 }
             }
         }
-        return count
+
+        // чанки незалежні: розпаковуємо паралельно; кількість потоків обмежує пам'ять (кожному потрібен словник LZMA)
+        val dict = dictBytes(setup.compression, openSlice, base, setup, items.first().second)
+        val byMem = (Runtime.getRuntime().maxMemory() * 6 / 10 / maxOf(dict, 16L shl 20)).toInt()
+        val workers = minOf(Runtime.getRuntime().availableProcessors(), 6, maxOf(1, byMem), byChunk.size)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(workers)
+        try {
+            val futs = byChunk.map { (k, l) ->
+                pool.submit(Runnable { try { doChunk(k, l) } catch (t: Throwable) { failure.compareAndSet(null, t) } })
+            }
+            futs.forEach { it.get() }
+        } finally { pool.shutdownNow() }
+        failure.get()?.let { throw it }
+        return count.get()
     }
+
+    /** Розмір словника LZMA першого чанка (щоб порахувати, скільки потоків витримає пам'ять). */
+    private fun dictBytes(compression: Int, openSlice: (String) -> File?, base: String, setup: InnoSetup, e: DataEntry): Long = try {
+        if (compression != 3 && compression != 4) 0L else {
+            val f = openSlice(sliceName(base, e.slice, setup.slicesPerDisk)) ?: openSlice("$base-${e.slice + 1}.bin")
+            RandomAccessFile(f!!, "r").use { raf ->
+                raf.seek(e.offset + 4)
+                if (compression == 4) { val b = raf.read(); ((2L or (b and 1).toLong()) shl (b / 2 + 11)) }
+                else { val h = ByteArray(5); raf.readFully(h); (ByteBuffer.wrap(h, 1, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL) }
+            }
+        }
+    } catch (_: Throwable) { 64L shl 20 }
 }
