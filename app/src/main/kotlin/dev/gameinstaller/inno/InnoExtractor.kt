@@ -50,6 +50,7 @@ object InnoExtractor {
             }
             4 -> {                       // LZMA2: 1 байт розміру словника
                 val b = raw.read()
+                if (NativeLzma2.available) return NativeLzma2Stream(raw, b)
                 val maxDict = Int.MAX_VALUE and 15.inv()
                 val dict = if (b == 40) maxDict else ((2L or (b and 1).toLong()) shl (b / 2 + 11)).coerceAtMost(maxDict.toLong()).toInt()
                 LZMA2InputStream(raw, dict)
@@ -126,8 +127,11 @@ object InnoExtractor {
                 ?: throw IOException("Немає файлу $sliceFile (або $base-${key.first + 1}.bin)")
             val first = list.first().second
             require(!first.encrypted) { "Зашифровані дані Inno не підтримуються" }
+            var streamRef: InputStream? = null
+            try {
             RandomAccessFile(slice, "r").use { raf ->
                 val stream = chunkStream(raf, setup.compression, first)
+                streamRef = stream
                 var pos = 0L
                 val sorted = list.sortedBy { it.second.foffset }
                 val written = HashMap<Long, File>()      // кілька записів можуть вказувати на одні дані
@@ -164,6 +168,7 @@ object InnoExtractor {
                     log(rel)
                 }
             }
+            } finally { try { streamRef?.close() } catch (_: Throwable) { } }   // звільняє нативний словник
         }
 
         // чанки незалежні: розпаковуємо паралельно; кількість потоків обмежує пам'ять (кожному потрібен словник LZMA)

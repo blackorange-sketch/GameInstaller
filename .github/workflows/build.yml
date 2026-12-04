@@ -39,6 +39,15 @@ jobs:
             ../Common.cpp srep.cpp -static-libstdc++ -s -o srep
           file srep
           cp srep ../../../../app/src/main/jniLibs/arm64-v8a/libsrep.so
+      - name: Build LZMA2 decoder (arm64, NDK) into jniLibs
+        run: |
+          NDK="${ANDROID_NDK_HOME:-}"
+          [ -d "$NDK" ] || NDK="$ANDROID_HOME/ndk/26.1.10909125"
+          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          cd third_party/lzma
+          "$TC/aarch64-linux-android26-clang" -O3 -shared -fPIC -w -I. gilzma.c Lzma2Dec.c LzmaDec.c -s -o libgilzma.so
+          file libgilzma.so
+          cp libgilzma.so ../../app/src/main/jniLibs/arm64-v8a/libgilzma.so
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.7" }
       - run: gradle :app:assembleDebug --no-daemon
