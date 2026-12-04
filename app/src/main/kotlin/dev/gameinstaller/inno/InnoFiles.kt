@@ -57,7 +57,7 @@ object InnoFiles {
         fun i32() = b.int
         fun u64() = b.long
         fun skip(n: Int) { b.position(b.position() + n) }
-        fun raw(n: Int) = ByteArray(n).also { b.get(it) }
+        fun raw(n: Int): ByteArray { require(n >= 0 && n <= b.remaining()) { "довжина поля $n поза межами заголовка" }; return ByteArray(n).also { b.get(it) } }
         fun bytes(): ByteArray = raw(u32().toInt())
         fun str() = String(bytes(), Charsets.UTF_16LE)
         fun flags(bits: Int): Int {
@@ -78,7 +78,7 @@ object InnoFiles {
         val first = if (ver[0] * 10000 + ver[1] * 100 + ver[2] >= 50507) 41 else 49
         var err: Throwable? = null
         for (bits in listOf(first, 41, 49, 33).distinct()) {
-            try { return parseOnce(r1, bits) } catch (e: Exception) { err = e }
+            try { return parseOnce(r1, bits) } catch (e: Throwable) { err = e }
         }
         throw err ?: IllegalStateException("заголовок Inno не розібрано")
     }
