@@ -315,7 +315,12 @@ class MainActivity : AppCompatActivity() {
         Trace.t("analyzeFs $setupRel")
         val h = InnoHeader.load(fs.readHead(setupRel, dev.gameinstaller.install.HEAD_MAX))
         Trace.t("заголовок Inno прочитано: ${h.header.size} байт")
-        val info = ScriptScan.scan(h.setupId, h.header)
+        // повний розбір скрипту потрібен лише інсталяторам із FreeArc (ISArcExtract/ISDone/unarc); GOG та подібні його не мають
+        fun has(w: String) = String(h.header, Charsets.ISO_8859_1).contains(w)
+        val needScan = listOf("ISArc", "ISDone", "unarc", "SrepInit", "PrecompInit").any { has(it) }
+        Trace.t("скрипт: розбір FreeArc ${if (needScan) "потрібен" else "пропущено"}")
+        val info = if (needScan) ScriptScan.scan(h.setupId, h.header)
+            else ScriptScan.Info(h.setupId, "", "", emptyList(), emptyList(), emptyList(), emptyList())
         Trace.t("scan: архівів ${info.archives.size}")
         val setup = runCatching { InnoFiles.parse(h) }.getOrNull()
         Trace.t("parse: ${setup != null}")
