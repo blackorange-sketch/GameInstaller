@@ -285,7 +285,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun currentDest(): File? {
         val p = destParent ?: return null
-        if (directBox.isChecked) return p
+        if (directBox.isChecked) return File(p.toString())
         val n = PathUtil.sanitizeDirName(nameEdit.text.toString())
         return File(p, n)
     }
