@@ -35,11 +35,35 @@ object InnoExtractor {
         }
     }
 
-    private fun chunkStream(raf: RandomAccessFile, compression: Int, e: DataEntry): InputStream {
-        raf.seek(e.offset)
-        val magic = ByteArray(4); raf.readFully(magic)
+    /** Чанк може тягнутися через кілька файлів-слайсів: після кінця файлу читаємо наступний слайс (дані в ньому з зсуву 12). */
+    private class SliceChain(private val firstSlice: Int, private val lastSlice: Int, offset: Long, private val open: (Int) -> File?) : InputStream() {
+        private var idx = firstSlice
+        private var raf: RandomAccessFile? = null
+        private var s: InputStream? = null
+        init { openAt(firstSlice, offset) }
+        private fun openAt(i: Int, off: Long) {
+            close1()
+            val f = open(i) ?: throw IOException("Немає файлу слайсу №${i + 1}")
+            val r = RandomAccessFile(f, "r"); r.seek(off)
+            raf = r; s = java.io.BufferedInputStream(java.nio.channels.Channels.newInputStream(r.channel), 1 shl 18)
+        }
+        private fun close1() { try { raf?.close() } catch (_: Throwable) { }; raf = null; s = null }
+        override fun read(): Int { val b = ByteArray(1); return if (read(b, 0, 1) < 0) -1 else b[0].toInt() and 255 }
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            while (true) {
+                val n = s?.read(b, off, len) ?: -1
+                if (n >= 0) return n
+                if (idx >= lastSlice) return -1
+                idx++; openAt(idx, 12L)
+            }
+        }
+        override fun close() { close1() }
+    }
+
+    private fun chunkStream(src: InputStream, compression: Int, e: DataEntry): InputStream {
+        val magic = ByteArray(4); readFully(src, magic)
         require(magic.contentEquals(byteArrayOf('z'.code.toByte(), 'l'.code.toByte(), 'b'.code.toByte(), 0x1a))) { "Пошкоджений чанк" }
-        val raw: InputStream = Limited(java.io.BufferedInputStream(java.nio.channels.Channels.newInputStream(raf.channel), 1 shl 16), e.csize)
+        val raw: InputStream = Limited(src, e.csize)
         if (!e.compressed) return raw
         return when (compression) {
             1 -> InflaterInputStream(raw)
@@ -123,14 +147,17 @@ object InnoExtractor {
             if (cancelled() || failure.get() != null) return
             val sliceFile = sliceName(base, key.first, setup.slicesPerDisk)
             // GOG та інші: файли слайсів називаються base-1.bin, base-2.bin… попри slices_per_disk > 1
-            val slice = synchronized(lock) { openSlice(sliceFile) ?: openSlice("$base-${key.first + 1}.bin") }
-                ?: throw IOException("Немає файлу $sliceFile (або $base-${key.first + 1}.bin)")
+            fun sliceAt(i: Int): File? = synchronized(lock) { openSlice(sliceName(base, i, setup.slicesPerDisk)) ?: openSlice("$base-${i + 1}.bin") }
+            if (sliceAt(key.first) == null) throw IOException("Немає файлу $sliceFile (або $base-${key.first + 1}.bin)")
             val first = list.first().second
             require(!first.encrypted) { "Зашифровані дані Inno не підтримуються" }
             var streamRef: InputStream? = null
+            var chain: InputStream? = null
             try {
-            RandomAccessFile(slice, "r").use { raf ->
-                val stream = chunkStream(raf, setup.compression, first)
+            run {
+                val c = SliceChain(key.first, maxOf(first.lastSlice, key.first), first.offset) { sliceAt(it) }
+                chain = c
+                val stream = chunkStream(c, setup.compression, first)
                 streamRef = stream
                 var pos = 0L
                 val sorted = list.sortedBy { it.second.foffset }
@@ -168,7 +195,7 @@ object InnoExtractor {
                     log(rel)
                 }
             }
-            } finally { try { streamRef?.close() } catch (_: Throwable) { } }   // звільняє нативний словник
+            } finally { try { streamRef?.close() } catch (_: Throwable) { }; try { chain?.close() } catch (_: Throwable) { } }   // звільняє нативний словник
         }
 
         // чанки незалежні: розпаковуємо паралельно; кількість потоків обмежує пам'ять (кожному потрібен словник LZMA)

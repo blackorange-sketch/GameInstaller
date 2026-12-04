@@ -11,7 +11,7 @@ class FileEntry(val source: String, val dest: String, val location: Long, val fl
 
 class DataEntry(
     val slice: Int, val offset: Long, val foffset: Long, val size: Long, val csize: Long,
-    val sha1: ByteArray, val flags: Int,
+    val sha1: ByteArray, val flags: Int, val lastSlice: Int = slice,
 ) {
     val callFilter get() = flags and 0x10 != 0
     val encrypted get() = flags and 0x40 != 0
@@ -98,12 +98,12 @@ object InnoFiles {
         val d = reader(r1.data)
         val data = ArrayList<DataEntry>(nData)
         repeat(nData) {
-            val first = d.u32().toInt(); d.u32()
+            val first = d.u32().toInt(); val last = d.u32().toInt()
             val offset = d.u32()
             val foffset = d.u64(); val size = d.u64(); val csize = d.u64()
             val sha1 = d.raw(20)
             d.skip(8 + 8)                      // timestamp, версія файлу
-            data.add(DataEntry(first, offset, foffset, size, csize, sha1, d.flags(9)))
+            data.add(DataEntry(first, offset, foffset, size, csize, sha1, d.flags(9), last))
         }
         return InnoSetup(spd, compression, files, data, title)
     }
