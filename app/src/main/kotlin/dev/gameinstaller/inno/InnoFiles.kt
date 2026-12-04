@@ -40,6 +40,9 @@ class InnoSetup(
         return out
     }
 
+    /** Патчер/мовний пакет: файли беруться з {tmp} за таблицею і ставляться в уже наявну гру. */
+    fun isPack(): Boolean = files.none { it.dest.startsWith("{app}\\", ignoreCase = true) } && packTable().isNotEmpty()
+
     /** Пари (шлях у грі, ім'я файлу в {tmp}) зі скрипту патчера: «\\content\\content0\\rupc.w3speech», далі «rupc.w3speech.5». */
     fun packTable(): List<Pair<String, String>> {
         if (code.isEmpty()) return emptyList()

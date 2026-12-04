@@ -37,6 +37,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var srcInfo: TextView
     private lateinit var destInfo: TextView
     private lateinit var nameEdit: EditText
+    private lateinit var directBox: android.widget.CheckBox
     private lateinit var installBtn: Button
     private lateinit var cancelBtn: Button
     private lateinit var progress: ProgressBar
@@ -147,9 +148,14 @@ class MainActivity : AppCompatActivity() {
             })
         }
         root.addView(nameEdit)
+        directBox = android.widget.CheckBox(this).apply {
+            text = "Ставити прямо в обрану папку (без підпапки) — для патчів і мовних пакетів"
+            setOnCheckedChangeListener { _, _ -> refresh() }
+        }
+        root.addView(directBox)
 
         root.addView(button("Розпакувати образи ISO в папку (для запуску в Winlator)") {
-            if (destParent == null || nameEdit.text.isBlank()) toast("Спочатку оберіть папку призначення й назву папки (крок 2)")
+            if (destParent == null || (!directBox.isChecked && nameEdit.text.isBlank())) toast("Спочатку оберіть папку призначення й назву папки (крок 2)")
             else ensureAccessThen { pickIsoExtract.launch(arrayOf("*/*")) }
         })
         installBtn = button("Встановити") { startInstall() }.apply { isEnabled = false }
@@ -279,6 +285,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun currentDest(): File? {
         val p = destParent ?: return null
+        if (directBox.isChecked) return p
         val n = PathUtil.sanitizeDirName(nameEdit.text.toString())
         return File(p, n)
     }
@@ -287,13 +294,13 @@ class MainActivity : AppCompatActivity() {
         val d = currentDest()
         destInfo.text = if (destParent == null) "Не обрано" else "Буде встановлено в: ${d?.path}"
         installBtn.isEnabled = scan != null && (jobsPaths.isNotEmpty() || innoFileCount > 0) && d != null &&
-            nameEdit.text.isNotBlank() && !InstallState.snap.running
+            (directBox.isChecked || nameEdit.text.isNotBlank()) && !InstallState.snap.running
     }
 
     private class Analysis(
         val title: String, val msg: String, val info: ScriptScan.Info, val paths: List<String>,
         val pwds: List<String>, val setupRel: String, val innoCount: Int,
-        val isos: List<File> = emptyList(), val inner: String = "", val srcRoot: File? = null,
+        val isos: List<File> = emptyList(), val inner: String = "", val srcRoot: File? = null, val direct: Boolean = false,
     )
 
     /** null якщо це інсталятор Inno, інакше причина відмови з підказкою про тип інсталятора. */
@@ -348,7 +355,7 @@ class MainActivity : AppCompatActivity() {
                 append("Примітка: скрипт згадує srep/precomp; дрібні додаткові архіви з ними пропускаються.")
         }
         return Analysis(setup?.title.orEmpty(), msg, info, info.archives.map { it.file }, info.archives.map { it.password },
-            setupRel, inno.size + ext.size, isoFiles, inner, srcRoot)
+            setupRel, inno.size + ext.size, isoFiles, inner, srcRoot, direct = setup?.isPack() == true)
     }
 
     /** Кандидат: де лежить інсталятор. [fs] кореня + шлях усередині. */
@@ -427,6 +434,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 srcInfo.text = r.msg
                 scan = r.info; srcDir = r.srcRoot ?: dir; setupRel = r.setupRel; isoList = r.isos; isoInner = r.inner; jobsPaths = r.paths; jobsPwds = r.pwds; innoFileCount = r.innoCount
+                if (r.direct) directBox.isChecked = true
                 if (nameEdit.text.isBlank()) nameEdit.setText(PathUtil.sanitizeDirName(r.title.ifBlank { r.info.defaultDirName }))
                 refresh()
             }
