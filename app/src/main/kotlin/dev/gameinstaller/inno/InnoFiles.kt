@@ -20,7 +20,7 @@ class DataEntry(
 
 class InnoSetup(
     val slicesPerDisk: Int, val compression: Int,
-    val files: List<FileEntry>, val data: List<DataEntry>,
+    val files: List<FileEntry>, val data: List<DataEntry>, val title: String = "",
 ) {
     /** Файли, що ставляться в папку гри ({app}) і лежать у самому інсталяторі. */
     fun appFiles(): List<Pair<String, DataEntry>> = files.mapNotNull { f ->
@@ -56,18 +56,23 @@ object InnoFiles {
 
     fun parse(r1: InnoHeader.Result): InnoSetup {
         val r = reader(r1.header)
-        repeat(31) { r.bytes() }                                   // рядки заголовка (назви, URL, ліцензія, скрипт)
+        // версія Inno з підпису («Inno Setup Setup Data (5.5.7) (u)»): 5.5.6+ має ще один рядок, 5.5.7+ — без image_back_color
+        val ver = Regex("""\((\d+)\.(\d+)\.(\d+)""").find(r1.setupId)?.groupValues?.drop(1)?.map { it.toInt() } ?: listOf(5, 5, 0)
+        val v = ver[0] * 10000 + ver[1] * 100 + ver[2]
+        val newer = v >= 50507
+        var title = ""
+        repeat(if (v >= 50506) 32 else 31) { k -> val b = r.bytes(); if (k == 0) title = String(b, Charsets.UTF_16LE) }  // рядки заголовка
         val cnt = IntArray(6) { r.u32().toInt() }                  // language, message, permission, type, component, task
         val dirs = r.u32().toInt(); val nFiles = r.u32().toInt(); val nData = r.u32().toInt()
         repeat(7) { r.u32() }                                      // icon, ini, registry, delete, uninstall_delete, run, uninstall_run
         winver(r)
-        r.u32(); r.u32(); r.u32()                                  // кольори
+        r.u32(); r.u32(); if (!newer) r.u32()                      // кольори (image_back_color до 5.5.7)
         r.skip(20 + 8 + 8)                                         // хеш і сіль пароля, extra disk space
         val spd = r.u32().toInt()
-        r.skip(1 + 1 + 1 + 2)
+        r.skip(1 + 1 + 1 + 2 + if (newer) 1 else 0)
         val compression = r.u8()
         r.skip(2 + 2 + 8)
-        r.flags(49)
+        r.flags(if (newer) 41 else 49)
 
         repeat(cnt[0]) { repeat(10) { r.bytes() }; r.u32(); r.skip(16); r.skip(1) }
         repeat(cnt[1]) { r.bytes(); r.bytes(); r.i32() }
@@ -100,6 +105,6 @@ object InnoFiles {
             d.skip(8 + 8)                      // timestamp, версія файлу
             data.add(DataEntry(first, offset, foffset, size, csize, sha1, d.flags(9)))
         }
-        return InnoSetup(spd, compression, files, data)
+        return InnoSetup(spd, compression, files, data, title)
     }
 }

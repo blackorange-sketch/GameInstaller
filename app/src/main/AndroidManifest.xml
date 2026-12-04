@@ -12,6 +12,7 @@
     <application
         android:largeHeap="true"
         android:name=".App"
+        android:largeHeap="true"
         android:label="GameInstaller"
         android:extractNativeLibs="true"
         android:requestLegacyExternalStorage="true"

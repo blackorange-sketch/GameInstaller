@@ -289,7 +289,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private class Analysis(
-        val msg: String, val info: ScriptScan.Info, val paths: List<String>,
+        val title: String, val msg: String, val info: ScriptScan.Info, val paths: List<String>,
         val pwds: List<String>, val setupRel: String, val innoCount: Int,
         val isos: List<File> = emptyList(), val inner: String = "", val srcRoot: File? = null,
     )
@@ -328,7 +328,7 @@ class MainActivity : AppCompatActivity() {
         require(missing.isEmpty()) { "Бракує файлів: " + missing.joinToString { it.file } + if (isoFiles.isNotEmpty()) ". Додайте інший образ?" else "" }
         Trace.t("перевірки пройдено")
         val msg = buildString {
-            appendLine(info.title)
+            appendLine(setup?.title?.takeIf { it.isNotBlank() } ?: info.title)
             appendLine("Інсталятор: ${if (inner.isEmpty()) "" else "$inner/"}$setupRel")
             if (isoFiles.isNotEmpty()) appendLine("Образів: ${isoFiles.size} (" + isoFiles.joinToString { it.name } + "); архіви тимчасово копіюються на пристрій")
             if (info.archives.isNotEmpty()) {
@@ -340,7 +340,7 @@ class MainActivity : AppCompatActivity() {
             if (info.tools.any { it == "srep" || it == "precomp" })
                 append("Примітка: скрипт згадує srep/precomp; дрібні додаткові архіви з ними пропускаються.")
         }
-        return Analysis(msg, info, info.archives.map { it.file }, info.archives.map { it.password },
+        return Analysis(setup?.title.orEmpty(), msg, info, info.archives.map { it.file }, info.archives.map { it.password },
             setupRel, inno.size + ext.size, isoFiles, inner, srcRoot)
     }
 
@@ -418,7 +418,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 srcInfo.text = r.msg
                 scan = r.info; srcDir = r.srcRoot ?: dir; setupRel = r.setupRel; isoList = r.isos; isoInner = r.inner; jobsPaths = r.paths; jobsPwds = r.pwds; innoFileCount = r.innoCount
-                if (nameEdit.text.isBlank()) nameEdit.setText(PathUtil.sanitizeDirName(r.info.defaultDirName))
+                if (nameEdit.text.isBlank()) nameEdit.setText(PathUtil.sanitizeDirName(r.title.ifBlank { r.info.defaultDirName }))
                 refresh()
             }
         }

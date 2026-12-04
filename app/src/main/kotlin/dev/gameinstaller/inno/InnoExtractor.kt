@@ -108,7 +108,7 @@ object InnoExtractor {
      */
     fun extractApp(
         openSlice: (String) -> File?, base: String, setup: InnoSetup, destDir: File,
-        log: (String) -> Unit, cancelled: () -> Boolean,
+        log: (String) -> Unit, cancelled: () -> Boolean, onBytes: (Long) -> Unit = {},
     ): Int {
         val items = setup.appFiles()
         if (items.isEmpty()) return 0
@@ -118,7 +118,9 @@ object InnoExtractor {
         for ((key, list) in byChunk) {
             if (cancelled()) return count
             val sliceFile = sliceName(base, key.first, setup.slicesPerDisk)
-            val slice = openSlice(sliceFile) ?: throw IOException("Немає файлу $sliceFile")
+            // GOG та інші: файли слайсів називаються base-1.bin, base-2.bin… попри slices_per_disk > 1
+            val slice = openSlice(sliceFile) ?: openSlice("$base-${key.first + 1}.bin")
+                ?: throw IOException("Немає файлу $sliceFile (або $base-${key.first + 1}.bin)")
             val first = list.first().second
             require(!first.encrypted) { "Зашифровані дані Inno не підтримуються" }
             RandomAccessFile(slice, "r").use { raf ->
@@ -152,6 +154,7 @@ object InnoExtractor {
                         }
                     }
                     pos += e.size
+                    onBytes(e.size)
                     require(sha.digest().contentEquals(e.sha1)) { "Не збігається SHA-1: $rel" }
                     written[e.foffset] = out
                     count++

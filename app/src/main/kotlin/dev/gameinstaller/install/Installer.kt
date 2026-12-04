@@ -158,9 +158,21 @@ class Installer(private val ctx: Context) {
                     val base = File(setupRel).nameWithoutExtension
                     val items = setup.appFiles()
                     if (items.isNotEmpty()) {
+                        val total = items.map { it.second }.distinctBy { it.slice to it.offset to it.foffset }.sumOf { it.size }.coerceAtLeast(1)
+                        require(StatFs(destDir.path).availableBytes > total + total / 50) {
+                            "Мало місця: потрібно ${PathUtil.human(total)}, вільно ${PathUtil.human(StatFs(destDir.path).availableBytes)}"
+                        }
+                        InstallState.log("Файлів у контейнері інсталятора: ${items.size}, ${PathUtil.human(total)}")
+                        var doneB = 0L
+                        var lastPct = -1
+                        InstallState.update(phase = "Розпаковую файли інсталятора…")
                         val n = InnoExtractor.extractApp({ name ->
                             fs.find(innerDir, name, false).firstOrNull()?.let { local(if (innerDir.isEmpty()) it else "$innerDir/$it") }
-                        }, base, setup, destDir, { InstallState.log("• $it") }, { cancelled })
+                        }, base, setup, destDir, { }, { cancelled }) { b ->
+                            doneB += b
+                            val pct = (doneB * 100 / total).toInt().coerceIn(0, 99)
+                            if (pct != lastPct) { lastPct = pct; InstallState.update(percent = pct) }
+                        }
                         InstallState.log("Файлів із контейнера інсталятора: $n")
                     }
                     val ext = ExternalCopier.plan(setup)
@@ -179,6 +191,10 @@ class Installer(private val ctx: Context) {
 
             // архіви: потрібні локальні файли (з образів копіюємо в тимчасову папку)
             var jobs = jobsIn.map { ArchiveJob(local(it.path).path, it.password) }
+            if (jobs.isEmpty()) {
+                InstallState.update(running = false, phase = "Готово", percent = 100, finished = true)
+                return
+            }
 
             // пароль не знайдено в командному рядку скрипта: підбираємо серед рядків скрипта на найменшому архіві
             if (jobs.isNotEmpty() && jobs.any { it.password.isEmpty() } && setupRel != null) {
