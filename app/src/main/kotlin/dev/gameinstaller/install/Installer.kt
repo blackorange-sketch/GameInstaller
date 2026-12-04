@@ -181,6 +181,10 @@ class Installer(private val ctx: Context) {
                             synchronized(doneB) { if (pct != lastPct) { lastPct = pct; InstallState.update(percent = pct) } }
                         }
                         InstallState.log("Файлів із контейнера інсталятора: $n")
+                        if (items.any { it.first.endsWith("rupc.w3speech", ignoreCase = true) }) {
+                            File(destDir, "witcher3_voice_ru.txt").writeText("[General]\r\nSpeechLanguage=RU\r\n")
+                            InstallState.log("Російське озвучення встановлено. Щоб увімкнути: SpeechLanguage=RU у user.settings (рядки в ${File(destDir, "witcher3_voice_ru.txt").path}) або Options → Language")
+                        }
                         if (w3lang != null) {
                             File(destDir, "witcher3_language.txt").writeText(W3.settingsText(w3lang))
                             InstallState.log("Мова гри: ${File(destDir, "witcher3_language.txt").path} — вставте ці рядки в user.settings (Documents\\The Witcher 3) або оберіть мову в Options → Language")
