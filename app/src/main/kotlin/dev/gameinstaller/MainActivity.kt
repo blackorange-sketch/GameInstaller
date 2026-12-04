@@ -297,7 +297,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Аналіз одного інсталятора [setupRel] у fs (fs вказує на папку, де він лежить). */
     private fun analyzeFs(fs: SourceFs, setupRel: String, isoFiles: List<File>, inner: String, srcRoot: File?): Analysis {
-        val h = InnoHeader.load(fs.readBytes(setupRel))
+        val h = InnoHeader.load(fs.readHead(setupRel, dev.gameinstaller.install.HEAD_MAX))
         val info = ScriptScan.scan(h.setupId, h.header)
         val setup = runCatching { InnoFiles.parse(h) }.getOrNull()
         val inno = setup?.appFiles().orEmpty()
@@ -372,8 +372,8 @@ class MainActivity : AppCompatActivity() {
         thread {
             val cands = try {
                 if (isoFiles.isNotEmpty()) analyzeIso(isoFiles) else analyze(dir!!)
-            } catch (e: Exception) {
-                runOnUiThread { srcInfo.text = "Помилка: ${e.message}"; scan = null; jobsPaths = emptyList(); innoFileCount = 0; refresh() }
+            } catch (e: Throwable) {
+                runOnUiThread { srcInfo.text = "Помилка: ${e.javaClass.simpleName}: ${e.message}"; scan = null; jobsPaths = emptyList(); innoFileCount = 0; refresh() }
                 return@thread
             }
             runOnUiThread {
@@ -390,8 +390,8 @@ class MainActivity : AppCompatActivity() {
     private fun applyCand(c: Cand, dir: File?, isoFiles: List<File>) {
         srcInfo.text = "Аналізую…"
         thread {
-            val r = try { analyzeFs(c.fs, c.rel, isoFiles, c.inner, c.srcRoot) } catch (e: Exception) {
-                runOnUiThread { srcInfo.text = "Помилка: ${e.message}"; scan = null; jobsPaths = emptyList(); innoFileCount = 0; refresh() }
+            val r = try { analyzeFs(c.fs, c.rel, isoFiles, c.inner, c.srcRoot) } catch (e: Throwable) {
+                runOnUiThread { srcInfo.text = "Помилка: ${e.javaClass.simpleName}: ${e.message}"; scan = null; jobsPaths = emptyList(); innoFileCount = 0; refresh() }
                 return@thread
             }
             runOnUiThread {

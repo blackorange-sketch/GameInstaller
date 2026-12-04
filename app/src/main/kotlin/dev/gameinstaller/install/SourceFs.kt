@@ -14,10 +14,15 @@ interface SourceFs {
     /** Файли в [dir] за шаблоном * і ?; шляхи в результаті відносні до [dir]. */
     fun find(dir: String, pattern: String, recurse: Boolean): List<String>
     fun readBytes(rel: String): ByteArray
+    /** Перші [max] байт файлу (заголовок Inno лежить на початку exe; весь великий exe в пам'ять не читаємо). */
+    fun readHead(rel: String, max: Int): ByteArray
     fun copyTo(rel: String, dest: File, cancelled: () -> Boolean, onBytes: (Long) -> Unit)
     /** Справжній файл на диску, якщо джерело це папка. */
     fun localFile(rel: String): File?
 }
+
+/** Скільки байт початку exe читаємо для розбору заголовка Inno. */
+const val HEAD_MAX = 64 * 1024 * 1024
 
 fun normRel(s: String): String = s.replace('\\', '/').trim('/').replace(Regex("/+"), "/")
 
@@ -38,6 +43,14 @@ class FolderFs(private val root: File) : SourceFs {
     override fun size(rel: String) = resolve(rel)?.length() ?: 0L
     override fun localFile(rel: String) = resolve(rel)?.takeIf { it.isFile }
     override fun readBytes(rel: String) = (localFile(rel) ?: throw IOException("Немає файлу $rel")).readBytes()
+    override fun readHead(rel: String, max: Int): ByteArray {
+        val f = localFile(rel) ?: throw IOException("Немає файлу $rel")
+        java.io.RandomAccessFile(f, "r").use { r ->
+            val b = ByteArray(minOf(f.length(), max.toLong()).toInt())
+            r.readFully(b)
+            return b
+        }
+    }
 
     override fun find(dir: String, pattern: String, recurse: Boolean): List<String> {
         val base = resolve(dir)?.takeIf { it.isDirectory } ?: return emptyList()
@@ -79,6 +92,10 @@ class IsoFs(private val set: IsoSet, inner: String) : SourceFs {
         val e = entry(rel) ?: throw IOException("В образах немає $rel")
         return e.image.readAll(e)
     }
+    override fun readHead(rel: String, max: Int): ByteArray {
+        val e = entry(rel) ?: throw IOException("В образах немає $rel")
+        return e.image.readHead(e, max)
+    }
 
     override fun find(dir: String, pattern: String, recurse: Boolean): List<String> {
         val d = normRel(dir)
@@ -111,8 +128,7 @@ fun findInstallerExes(fs: SourceFs, check: (ByteArray) -> String?): InstallerSea
     val ok = ArrayList<String>()
     for (name in exes.take(12)) {
         val size = fs.size(name)
-        if (size > 400L * 1024 * 1024) { rep.append("$name: завеликий (${size shr 20} МБ); "); continue }
-        val err = try { check(fs.readBytes(name)) } catch (e: Throwable) { "читання: ${e.message}" }
+        val err = try { check(fs.readHead(name, HEAD_MAX)) } catch (e: Throwable) { "читання: ${e.message}" }
         if (err == null) ok.add(name) else rep.append("$name (${size shr 10} КБ): $err; ")
     }
     if (exes.isEmpty()) {
@@ -131,6 +147,7 @@ class SubFs(private val fs: SourceFs, dir: String) : SourceFs {
     override fun size(rel: String) = fs.size(p(rel))
     override fun find(dir: String, pattern: String, recurse: Boolean) = fs.find(p(dir).trimEnd('/'), pattern, recurse)
     override fun readBytes(rel: String) = fs.readBytes(p(rel))
+    override fun readHead(rel: String, max: Int) = fs.readHead(p(rel), max)
     override fun copyTo(rel: String, dest: File, cancelled: () -> Boolean, onBytes: (Long) -> Unit) = fs.copyTo(p(rel), dest, cancelled, onBytes)
     override fun localFile(rel: String) = fs.localFile(p(rel))
 }

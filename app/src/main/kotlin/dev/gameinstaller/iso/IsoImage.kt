@@ -212,6 +212,20 @@ class IsoImage(val file: File) {
         return out
     }
 
+    fun readHead(e: IsoEntry, max: Int): ByteArray {
+        val n = minOf(e.size, max.toLong()).toInt()
+        val out = ByteArray(n)
+        var pos = 0
+        RandomAccessFile(file, "r").use { raf ->
+            for ((off, len) in e.extents) {
+                if (pos >= n) break
+                val k = minOf(len, (n - pos).toLong()).toInt()
+                raf.seek(off); raf.readFully(out, pos, k); pos += k
+            }
+        }
+        return out
+    }
+
     /** Копіює файл з ISO на диск. onBytes отримує кількість щойно скопійованих байтів. */
     fun copyTo(e: IsoEntry, dest: File, cancelled: () -> Boolean, onBytes: (Long) -> Unit) {
         dest.parentFile?.mkdirs()

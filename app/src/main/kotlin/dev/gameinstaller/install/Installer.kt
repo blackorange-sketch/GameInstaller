@@ -152,7 +152,7 @@ class Installer(private val ctx: Context) {
             if (setupRel != null) {
                 try {
                     InstallState.update(phase = "Файли з інсталятора…")
-                    val parsed = InnoHeader.load(fs.readBytes(setupRel))
+                    val parsed = InnoHeader.load(fs.readHead(setupRel, HEAD_MAX))
                     val setup = InnoFiles.parse(parsed)
                     val innerDir = setupRel.substringBeforeLast('/', "")
                     val base = File(setupRel).nameWithoutExtension
@@ -183,7 +183,7 @@ class Installer(private val ctx: Context) {
             // пароль не знайдено в командному рядку скрипта: підбираємо серед рядків скрипта на найменшому архіві
             if (jobs.isNotEmpty() && jobs.any { it.password.isEmpty() } && setupRel != null) {
                 InstallState.update(phase = "Шукаю пароль архівів…")
-                val h = InnoHeader.load(fs.readBytes(setupRel))
+                val h = InnoHeader.load(fs.readHead(setupRel, HEAD_MAX))
                 val cands = dev.gameinstaller.inno.ScriptScan.scan(h.setupId, h.header).pwCandidates
                 val probe = jobs.minByOrNull { File(it.path).length() }!!
                 var good: String? = null
@@ -328,8 +328,8 @@ class Installer(private val ctx: Context) {
             InstallState.update(running = false, phase = "Готово", percent = 100, finished = true)
         } catch (e: InterruptedException) {
             InstallState.update(running = false, phase = "Скасовано", error = "Скасовано користувачем")
-        } catch (e: Exception) {
-            InstallState.log("ПОМИЛКА: ${e.message}")
+        } catch (e: Throwable) {
+            InstallState.log("ПОМИЛКА: ${e.javaClass.simpleName}: ${e.message}")
             InstallState.update(running = false, phase = "Помилка", error = e.message ?: e.toString())
         } finally {
             stage?.deleteRecursively()
