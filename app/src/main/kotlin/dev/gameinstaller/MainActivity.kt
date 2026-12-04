@@ -181,6 +181,10 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(ScrollView(this).apply { addView(root) })
         if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
+        File(filesDir, "crash.txt").takeIf { it.exists() }?.let { f ->
+            logView.text = "КРАХ ПІД ЧАС МИНУЛОГО ЗАПУСКУ:\n" + f.readText().take(6000)
+            f.delete()
+        }
     }
 
     override fun onStart() { super.onStart(); InstallState.addListener(listener) }

@@ -11,9 +11,20 @@ android {
         applicationId = "dev.gameinstaller"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2"
+        versionCode = 3
+        versionName = "0.3"
         ndk { abiFilters += listOf("arm64-v8a") }
+    }
+    // постійний ключ підпису, щоб нові збірки встановлювалися поверх старих
+    signingConfigs {
+        create("fixed") {
+            storeFile = file("gameinstaller.jks"); storePassword = "gameinstaller"
+            keyAlias = "gi"; keyPassword = "gameinstaller"
+        }
+    }
+    buildTypes {
+        getByName("debug") { signingConfig = signingConfigs.getByName("fixed") }
+        getByName("release") { signingConfig = signingConfigs.getByName("fixed") }
     }
     // libunarc.so це виконуваний файл unarc (збирається в CI через NDK і кладеться в jniLibs).
     // Щоб він з'явився в nativeLibraryDir і міг запускатися, бібліотеки мають розпаковуватися.
