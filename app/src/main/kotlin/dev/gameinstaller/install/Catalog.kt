@@ -199,6 +199,9 @@ object W3 {
     fun code(path: String): String? = re.find(path)?.groupValues?.get(1)?.lowercase()
     fun codeOf(name: String): String? = names.entries.firstOrNull { it.value == name }?.key
 
-    fun settingsText(textName: String): String =
-        "[General]\r\nTextLanguage=${codeOf(textName)?.uppercase() ?: "EN"}\r\nSpeechLanguage=EN\r\n"
+    /** Секція user.settings (Documents\\The Witcher 3): усі чотири ключі, інакше гра лишає EN. */
+    fun settingsText(textName: String, speechCode: String = "EN"): String {
+        val t = codeOf(textName)?.uppercase() ?: "EN"
+        return "[Localization]\r\nRequestedSpeechLanguage=$speechCode\r\nSpeechLanguage=$speechCode\r\nRequestedTextLanguage=$t\r\nTextLanguage=$t\r\n"
+    }
 }

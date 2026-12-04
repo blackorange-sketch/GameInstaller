@@ -162,9 +162,9 @@ class Installer(private val ctx: Context) {
                     val w3lang: String? = if (w3names.size > 1)
                         InstallState.awaitChoice(Catalog.Plan(emptyList(), emptyList(), w3names, emptyList())) { cancelled }.iface
                     else null
-                    val accept: (String) -> Boolean = { path -> val c = W3.code(path); w3lang == null || c == null || W3.names[c] == w3lang }
+                    val accept: (String) -> Boolean = { path -> val c = W3.code(path); w3lang == null || c == null || c == "en" || W3.names[c] == w3lang }
                     val items = all.filter { accept(it.first) }
-                    if (w3lang != null) InstallState.log("Мова тексту гри: $w3lang (файли інших мов не розпаковуються)")
+                    if (w3lang != null) InstallState.log("Мова тексту гри: $w3lang (інших мов, окрім запасної англійської, не розпаковуємо)")
                     if (items.isNotEmpty()) {
                         val total = items.map { it.second }.distinctBy { it.slice to it.offset to it.foffset }.sumOf { it.size }.coerceAtLeast(1)
                         require(StatFs(destDir.path).availableBytes > total + total / 50) {
@@ -182,8 +182,8 @@ class Installer(private val ctx: Context) {
                         }
                         InstallState.log("Файлів із контейнера інсталятора: $n")
                         if (items.any { it.first.endsWith("rupc.w3speech", ignoreCase = true) }) {
-                            File(destDir, "witcher3_voice_ru.txt").writeText("[General]\r\nSpeechLanguage=RU\r\n")
-                            InstallState.log("Російське озвучення встановлено. Щоб увімкнути: SpeechLanguage=RU у user.settings (рядки в ${File(destDir, "witcher3_voice_ru.txt").path}) або Options → Language")
+                            File(destDir, "witcher3_voice_ru.txt").writeText(W3.settingsText("russian", "RU"))
+                            InstallState.log("Російське озвучення встановлено. Щоб увімкнути: секція [Localization] у user.settings (блок [Localization] у ${File(destDir, "witcher3_voice_ru.txt").path}) або Options → Language")
                         }
                         if (w3lang != null) {
                             File(destDir, "witcher3_language.txt").writeText(W3.settingsText(w3lang))
