@@ -156,7 +156,15 @@ class Installer(private val ctx: Context) {
                     val setup = InnoFiles.parse(parsed)
                     val innerDir = setupRel.substringBeforeLast('/', "")
                     val base = File(setupRel).nameWithoutExtension
-                    val items = setup.appFiles()
+                    val all = setup.appFiles()
+                    // Відьмак 3 (GOG): усі мови тексту лежать в інсталяторі; питаємо, яку залишити
+                    val w3names = all.mapNotNull { W3.code(it.first) }.distinct().sorted().mapNotNull { W3.names[it] }
+                    val w3lang: String? = if (w3names.size > 1)
+                        InstallState.awaitChoice(Catalog.Plan(emptyList(), emptyList(), w3names, emptyList())) { cancelled }.iface
+                    else null
+                    val accept: (String) -> Boolean = { path -> val c = W3.code(path); w3lang == null || c == null || W3.names[c] == w3lang }
+                    val items = all.filter { accept(it.first) }
+                    if (w3lang != null) InstallState.log("Мова тексту гри: $w3lang (файли інших мов не розпаковуються)")
                     if (items.isNotEmpty()) {
                         val total = items.map { it.second }.distinctBy { it.slice to it.offset to it.foffset }.sumOf { it.size }.coerceAtLeast(1)
                         require(StatFs(destDir.path).availableBytes > total + total / 50) {
@@ -168,11 +176,15 @@ class Installer(private val ctx: Context) {
                         InstallState.update(phase = "Розпаковую файли інсталятора…")
                         val n = InnoExtractor.extractApp({ name ->
                             fs.find(innerDir, name, false).firstOrNull()?.let { local(if (innerDir.isEmpty()) it else "$innerDir/$it") }
-                        }, base, setup, destDir, { }, { cancelled }) { b ->
+                        }, base, setup, destDir, { }, { cancelled }, accept) { b ->
                             val pct = (doneB.addAndGet(b) * 100 / total).toInt().coerceIn(0, 99)
                             synchronized(doneB) { if (pct != lastPct) { lastPct = pct; InstallState.update(percent = pct) } }
                         }
                         InstallState.log("Файлів із контейнера інсталятора: $n")
+                        if (w3lang != null) {
+                            File(destDir, "witcher3_language.txt").writeText(W3.settingsText(w3lang))
+                            InstallState.log("Мова гри: ${File(destDir, "witcher3_language.txt").path} — вставте ці рядки в user.settings (Documents\\The Witcher 3) або оберіть мову в Options → Language")
+                        }
                     }
                     val ext = ExternalCopier.plan(setup)
                     if (ext.isNotEmpty()) {

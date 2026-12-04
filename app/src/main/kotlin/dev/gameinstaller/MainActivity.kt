@@ -216,6 +216,7 @@ class MainActivity : AppCompatActivity() {
         val info = TextView(this).apply { setPadding(0, pad, 0, 0) }
         var dlg: android.app.AlertDialog? = null
         fun refreshInfo() {
+            if (plan.games.isEmpty()) { dlg?.getButton(android.app.AlertDialog.BUTTON_POSITIVE)?.isEnabled = true; return }
             val r = Catalog.rules(plan, Catalog.Choice(sel.toSet(), iface, voice))
             info.text = "Буде розпаковано: " + PathUtil.human(Catalog.selectedSizes(plan, r, arcCount).sum())
             dlg?.getButton(android.app.AlertDialog.BUTTON_POSITIVE)?.isEnabled = sel.isNotEmpty()
@@ -247,12 +248,13 @@ class MainActivity : AppCompatActivity() {
             }
             box.addView(grp)
         }
-        if (plan.ifaceLangs.size > 1) radios("Мова інтерфейсу", plan.ifaceLangs, iface) { iface = it }
+        if (plan.ifaceLangs.size > 1) radios(if (plan.games.isEmpty()) "Мова тексту гри" else "Мова інтерфейсу", plan.ifaceLangs, iface) { iface = it }
         if (plan.voiceLangs.size > 1) radios("Мова озвучення", plan.voiceLangs, voice) { voice = it }
         box.addView(info)
         box.addView(TextView(this).apply {
             textSize = 12f; setPadding(0, pad / 2, 0, pad / 2)
-            text = "Файли інших мов і невибраної гри не розпаковуються. Поруч із грою буде створено set_language.reg для Winlator."
+            text = if (plan.games.isEmpty()) "Файли інших мов тексту не розпаковуються. Поруч із грою буде створено witcher3_language.txt з рядками для user.settings."
+            else "Файли інших мов і невибраної гри не розпаковуються. Поруч із грою буде створено set_language.reg для Winlator."
         })
         dlg = android.app.AlertDialog.Builder(this)
             .setTitle("Що встановити")

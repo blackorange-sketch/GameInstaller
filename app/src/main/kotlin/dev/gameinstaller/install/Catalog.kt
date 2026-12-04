@@ -164,6 +164,8 @@ object Catalog {
         "spanish" -> "Іспанська"
         "italian" -> "Італійська"
         "polish" -> "Польська"
+        "arabic" -> "Арабська"; "portuguese" -> "Португальська (Бразилія)"; "czech" -> "Чеська"; "spanishmx" -> "Іспанська (Мексика)"
+        "hungarian" -> "Угорська"; "japanese" -> "Японська"; "korean" -> "Корейська"; "turkish" -> "Турецька"; "chinese" -> "Китайська"
         else -> key.replaceFirstChar { it.uppercase() }
     }
 
@@ -184,4 +186,19 @@ object Catalog {
         }
         return sb.toString()
     }
+}
+
+/** Мови Відьмака 3: файли <код>.w3strings лежать у контейнері інсталятора GOG незалежно від вибору в майстрі. */
+object W3 {
+    val names = mapOf(
+        "ar" to "arabic", "br" to "portuguese", "cz" to "czech", "de" to "german", "en" to "english", "es" to "spanish",
+        "esmx" to "spanishmx", "fr" to "french", "hu" to "hungarian", "it" to "italian", "jp" to "japanese",
+        "kr" to "korean", "pl" to "polish", "ru" to "russian", "tr" to "turkish", "zh" to "chinese",
+    )
+    private val re = Regex("""(?:^|[\\/])([a-z]{2,4})\.w3strings$""", RegexOption.IGNORE_CASE)
+    fun code(path: String): String? = re.find(path)?.groupValues?.get(1)?.lowercase()
+    fun codeOf(name: String): String? = names.entries.firstOrNull { it.value == name }?.key
+
+    fun settingsText(textName: String): String =
+        "[General]\r\nTextLanguage=${codeOf(textName)?.uppercase() ?: "EN"}\r\nSpeechLanguage=EN\r\n"
 }

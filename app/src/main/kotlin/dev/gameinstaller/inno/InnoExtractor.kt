@@ -133,9 +133,10 @@ object InnoExtractor {
      */
     fun extractApp(
         openSlice: (String) -> File?, base: String, setup: InnoSetup, destDir: File,
-        log: (String) -> Unit, cancelled: () -> Boolean, onBytes: (Long) -> Unit = {},
+        log: (String) -> Unit, cancelled: () -> Boolean,
+        accept: (String) -> Boolean = { true }, onBytes: (Long) -> Unit = {},
     ): Int {
-        val items = setup.appFiles()
+        val items = setup.appFiles().filter { accept(it.first) }
         if (items.isEmpty()) return 0
         // групуємо за чанками (слайс + зсув), щоб розпаковувати кожен чанк один раз
         val byChunk = items.groupBy { it.second.slice to it.second.offset }.entries.toList()
