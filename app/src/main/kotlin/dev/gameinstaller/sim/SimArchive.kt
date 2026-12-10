@@ -49,6 +49,7 @@ class SimArchive(
     val chunk: Long = 0, val chunks: Int = 0, val rest: Long = 0,
     /** Відносні шляхи файлів за індексом (порожній = пропустити). */
     val paths: List<String>,
+    val title: String = "",
 )
 
 object Sim {
@@ -123,6 +124,12 @@ object Sim {
             return r
         }
         val header = List(nStr) { str() }
+        diag.append("рядки заголовка: " + header.take(14).withIndex().joinToString(" | ") { "${it.index}=" + String(it.value, Charsets.ISO_8859_1).take(40) } + "\n")
+        val title = header.take(16).map { String(it, charset("windows-1251")).trim() }.firstOrNull { t ->
+            t.length in 3..60 && t.any { it.isLetter() } && t.none { it.isISOControl() || it in "\\/:*?\"<>|" } &&
+                !t.equals("true", true) && !t.equals("false", true) && t.toDoubleOrNull() == null &&
+                !t.startsWith("Smart Install Maker", true) && !t.startsWith("http", true) && !t.startsWith("@")
+        } ?: ""
         fun sc(k: Int) = header.getOrNull(k)?.let { String(it, Charsets.ISO_8859_1).trim().toIntOrNull() } ?: 0
 
         val spec = listOf(
@@ -160,7 +167,7 @@ object Sim {
             if (want != contentLen) return null
         } else if (files.size > 1) return null
         return SimArchive(volumes = files, total = all.total, contentOffset = cOff, contentLen = contentLen, rawMode = raw,
-            paths = paths, chunk = if (chunked) chunk else 0L, chunks = if (chunked) nch else 0, rest = if (chunked) rest else 0L)
+            paths = paths, title = title, chunk = if (chunked) chunk else 0L, chunks = if (chunked) nch else 0, rest = if (chunked) rest else 0L)
     }
 
     fun normPath(s: String): String {

@@ -400,6 +400,19 @@ class MainActivity : AppCompatActivity() {
         return try { if (f == null) -1L else android.os.StatFs(f.path).availableBytes } catch (_: Throwable) { -1L }
     }
 
+    /** Назва папки гри: назва з інсталятора, інакше шлях зі скрипту, інакше ім'я папки з інсталятором (не «setup»). */
+    private fun pickName(title: String, defDir: String, src: File?, isos: List<File>): String {
+        fun ok(t: String): Boolean {
+            val x = t.trim().substringAfterLast('\\').substringAfterLast('/')
+            return x.length >= 2 && x.any { it.isLetter() } && x.none { it.isISOControl() || it == '\uFFFD' } &&
+                x.lowercase() !in setOf("setup", "install", "installer", "start", "game", "app", "{app}")
+        }
+        if (ok(title)) return title.trim()
+        if (ok(defDir)) return defDir.trim().substringAfterLast('\\').substringAfterLast('/')
+        val folder = src?.name?.takeIf { ok(it) && it != "0" && it != "emulated" }
+        return folder ?: isos.firstOrNull()?.nameWithoutExtension?.takeIf { ok(it) } ?: "Game"
+    }
+
     private fun refresh() {
         val d = currentDest()
         val free = if (destParent != null) freeBytes(d) else -1L
@@ -443,7 +456,7 @@ class MainActivity : AppCompatActivity() {
     private fun analyzeFs(fs: SourceFs, setupRel: String, isoFiles: List<File>, inner: String, srcRoot: File?): Analysis {
         Trace.t("analyzeFs $setupRel")
         dev.gameinstaller.sim.Sim.open(fs, setupRel)?.let { sim ->
-            val title = File(setupRel).nameWithoutExtension.ifBlank { "SIM" }
+            val title = sim.title
             val msg = "Smart Install Maker: ${File(setupRel).name}\nТомів: ${sim.volumes.size} (" + sim.volumes.joinToString { it.name } + "), разом ${PathUtil.human(sim.total)}\nФайлів у таблиці: ${sim.paths.count { it.isNotEmpty() }}"
             return Analysis(title, msg, ScriptScan.Info("", "", "", emptyList(), emptyList(), emptyList(), emptyList()), emptyList(), emptyList(),
                 setupRel, sim.paths.size, isoFiles, inner, srcRoot, direct = false, need = sim.contentLen, needExact = false)
@@ -562,7 +575,7 @@ class MainActivity : AppCompatActivity() {
                 srcInfo.text = r.msg
                 scan = r.info; srcDir = r.srcRoot ?: dir; setupRel = r.setupRel; isoList = r.isos; isoInner = r.inner; jobsPaths = r.paths; jobsPwds = r.pwds; innoFileCount = r.innoCount; needBytes = r.need; needExact = r.needExact
                 if (r.direct) directBox.isChecked = true
-                if (nameEdit.text.isBlank()) nameEdit.setText(PathUtil.sanitizeDirName(r.title.ifBlank { r.info.defaultDirName }))
+                if (nameEdit.text.isBlank()) nameEdit.setText(PathUtil.sanitizeDirName(pickName(r.title, r.info.defaultDirName, r.srcRoot ?: dir, r.isos)))
                 refresh()
             }
         }

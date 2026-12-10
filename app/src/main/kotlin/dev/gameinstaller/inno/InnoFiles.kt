@@ -18,6 +18,16 @@ class DataEntry(
     val compressed get() = flags and 0x80 != 0
 }
 
+/** Unicode-збірки Inno пишуть рядки як UTF-16LE, ANSI-збірки — однобайтово. */
+internal fun decodeTitle(b: ByteArray): String {
+    if (b.isEmpty()) return ""
+    val utf16 = b.size % 2 == 0 && (1 until b.size step 2).count { b[it] == 0.toByte() } >= b.size / 4
+    if (utf16) return String(b, Charsets.UTF_16LE)
+    return try {
+        Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(b)).toString()
+    } catch (_: Exception) { String(b, charset("windows-1251")) }
+}
+
 class InnoSetup(
     val slicesPerDisk: Int, val compression: Int,
     val files: List<FileEntry>, val data: List<DataEntry>, val title: String = "", val code: ByteArray = ByteArray(0),
@@ -95,7 +105,7 @@ object InnoFiles {
         var title = ""
         var code = ByteArray(0)
         val nStr = if (v >= 50506) 32 else 31
-        repeat(nStr) { k -> val b = r.bytes(); if (k == 0) title = String(b, Charsets.UTF_16LE); if (k == nStr - 1) code = b }  // рядки заголовка; останній — скомпільований скрипт
+        repeat(nStr) { k -> val b = r.bytes(); if (k == 0) title = decodeTitle(b); if (k == nStr - 1) code = b }  // рядки заголовка; останній — скомпільований скрипт
         val cnt = IntArray(6) { r.u32().toInt() }                  // language, message, permission, type, component, task
         val dirs = r.u32().toInt(); val nFiles = r.u32().toInt(); val nData = r.u32().toInt()
         repeat(7) { r.u32() }                                      // icon, ini, registry, delete, uninstall_delete, run, uninstall_run
