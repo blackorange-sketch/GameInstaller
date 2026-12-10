@@ -130,7 +130,16 @@ fun findInstallerExes(fs: SourceFs, check: (ByteArray) -> String?): InstallerSea
         val size = fs.size(name)
         dev.gameinstaller.Trace.t("exe $name, ${size shr 10} КБ")
         val err = try { check(fs.readHead(name, HEAD_MAX)) } catch (e: Throwable) { "читання: ${e.message}" }
-        if (err == null) ok.add(name) else rep.append("$name (${size shr 10} КБ): $err; ")
+        if (err == null) ok.add(name) else {
+            rep.append("$name (${size shr 10} КБ): $err; ")
+            runCatching { rep.append("сигнатури: ").append(Sniff.markers(fs.readHead(name, HEAD_MAX))).append("; ") }
+        }
+    }
+    if (ok.isEmpty()) runCatching {
+        val others = fs.find("", "*", false).filter { !it.endsWith(".exe", true) }.take(6)
+        if (others.isNotEmpty()) rep.append("початки інших файлів: ").append(others.joinToString { n ->
+            n + "=" + Sniff.head(fs.readHead(n, 16))
+        }).append("; ")
     }
     if (exes.isEmpty()) {
         val all = fs.find("", "*", true)
@@ -151,4 +160,25 @@ class SubFs(private val fs: SourceFs, dir: String) : SourceFs {
     override fun readHead(rel: String, max: Int) = fs.readHead(p(rel), max)
     override fun copyTo(rel: String, dest: File, cancelled: () -> Boolean, onBytes: (Long) -> Unit) = fs.copyTo(p(rel), dest, cancelled, onBytes)
     override fun localFile(rel: String) = fs.localFile(p(rel))
+}
+
+
+/** Діагностика невідомих інсталяторів: які відомі сигнатури є в голові exe. */
+object Sniff {
+    private val marks = listOf(
+        "NSIS" to "NullsoftInst", "7z" to "7z\u00bc\u00af'\u001c", "RAR" to "Rar!\u001a\u0007", "ZIP" to "PK\u0003\u0004",
+        "CAB" to "MSCF", "InstallShield" to "InstallShield", "InstallShield(ISSetup)" to "ISSetupStream", "WiX Burn" to ".wixburn",
+        "Inno" to "Inno Setup", "Inno(rDlPtS)" to "rDlPtS", "FreeArc" to "ArC\u0001", "UPX" to "UPX!", "SetupFactory" to "Setup Factory",
+        "AdvancedInstaller" to "Advanced Installer", "Wise" to "WiseMain", "InstallAware" to "InstallAware", "SmartInstallMaker" to "Smart Install Maker",
+        "InstallCreator" to "Install Creator", "Squirrel/Electron" to "app.asar", "PAK/Quake" to "PACK", "IS3 cab" to "\u0013\u0000\u0000\u0000",
+    )
+
+    fun markers(b: ByteArray): String {
+        val t = String(b, Charsets.ISO_8859_1)
+        val found = marks.mapNotNull { (n, m) -> t.indexOf(m).takeIf { it >= 0 }?.let { "$n@$it" } }
+        return if (found.isEmpty()) "відомих не знайдено" else found.joinToString(",")
+    }
+
+    fun head(b: ByteArray) = b.take(8).joinToString("") { "%02x".format(it) } + "/" +
+        String(b.take(8).map { if (it in 32..126) it.toInt().toChar() else '.' }.toCharArray())
 }
