@@ -2,6 +2,13 @@ package dev.gameinstaller
 
 import android.Manifest
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
+import android.view.Gravity
+import android.widget.ImageView
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -34,6 +41,13 @@ import java.io.File
 import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
+    private companion object {
+        val C_BG = Color.parseColor("#0F1216")
+        val C_CARD = Color.parseColor("#1A1F26")
+        val C_STROKE = Color.parseColor("#2A323D")
+        val C_ACCENT = Color.parseColor("#F0B429")
+        val C_TEXT2 = Color.parseColor("#9AA4B2")
+    }
     private lateinit var srcInfo: TextView
     private lateinit var destInfo: TextView
     private lateinit var nameEdit: EditText
@@ -91,9 +105,9 @@ class MainActivity : AppCompatActivity() {
         if (arcViews.size != s.archives.size) {
             arcBox.removeAllViews(); arcViews.clear()
             s.archives.forEach { a ->
-                val t = TextView(this).apply { textSize = 12f }
-                val b = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
-                arcBox.addView(t); arcBox.addView(b)
+                val t = TextView(this).apply { textSize = 12f; setTextColor(C_TEXT2) }
+                val b = bar()
+                arcBox.addView(t, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) }); arcBox.addView(b, LinearLayout.LayoutParams(-1, dp(6)))
                 arcViews.add(t to b)
             }
         }
@@ -120,72 +134,95 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val pad = (16 * resources.displayMetrics.density).toInt()
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(20), dp(16), dp(24)) }
 
-        fun label(t: String) = TextView(this).apply { text = t; textSize = 16f; setPadding(0, pad, 0, pad / 3) }
-        fun button(t: String, onClick: () -> Unit) = Button(this).apply { text = t; setOnClickListener { onClick() } }
+        // шапка: іконка + назва
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.ic_launcher_foreground)
+                background = rounded(Color.parseColor("#161B24"), 16)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }, LinearLayout.LayoutParams(dp(56), dp(56)))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0)
+                addView(TextView(this@MainActivity).apply { text = "GameInstaller"; textSize = 22f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD })
+                addView(TextView(this@MainActivity).apply { text = "Розпаковка ігор із інсталяторів без Winlator"; textSize = 13f; setTextColor(C_TEXT2) })
+            })
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
 
-        root.addView(TextView(this).apply { text = "GameInstaller"; textSize = 22f })
-        root.addView(label("1. Папка з інсталятором (де лежить Setup.exe або start.exe)"))
-        root.addView(button("Обрати папку інсталятора") { ensureAccessThen { pickSrc.launch(null) } })
-        root.addView(button("Або: обрати образ(и) ISO (можна кілька дисків)") { ensureAccessThen { pickIso.launch(arrayOf("*/*")) } })
-        srcInfo = TextView(this).apply { text = "Не обрано" }
-        root.addView(srcInfo)
+        // 1. джерело
+        val c1 = card("1", "Інсталятор", root)
+        c1.addView(hint("Папка, де лежить Setup.exe або start.exe"))
+        c1.addView(button("Обрати папку інсталятора", true) { ensureAccessThen { pickSrc.launch(null) } })
+        c1.addView(button("Або: обрати образ(и) ISO (можна кілька дисків)") { ensureAccessThen { pickIso.launch(arrayOf("*/*")) } })
+        srcInfo = TextView(this).apply { text = "Не обрано"; textSize = 13f; setTextColor(C_TEXT2); setPadding(0, dp(6), 0, 0) }
+        c1.addView(srcInfo)
 
-        root.addView(label("2. Куди встановити"))
-        root.addView(button("Обрати папку призначення") { ensureAccessThen { pickDest.launch(null) } })
-        destInfo = TextView(this).apply { text = "Не обрано" }
-        root.addView(destInfo)
-        root.addView(label("Назва папки гри"))
+        // 2. призначення
+        val c2 = card("2", "Куди встановити", root)
+        c2.addView(button("Обрати папку призначення", true) { ensureAccessThen { pickDest.launch(null) } })
+        destInfo = TextView(this).apply { text = "Не обрано"; textSize = 13f; setTextColor(C_TEXT2); setPadding(0, dp(6), 0, dp(6)) }
+        c2.addView(destInfo)
+        c2.addView(hint("Назва папки гри"))
         nameEdit = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_TEXT
             setSingleLine()
+            setTextColor(Color.WHITE)
+            background = rounded(Color.parseColor("#11151B"), 10, C_STROKE)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun afterTextChanged(s: android.text.Editable?) { refresh() }
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             })
         }
-        root.addView(nameEdit)
+        c2.addView(nameEdit)
         directBox = android.widget.CheckBox(this).apply {
             text = "Ставити прямо в обрану папку (без підпапки) — для патчів і мовних пакетів"
+            textSize = 13f
             setOnCheckedChangeListener { _, _ -> refresh() }
         }
-        root.addView(directBox)
-
-        root.addView(button("Розпакувати образи ISO в папку (для запуску в Winlator)") {
+        c2.addView(directBox)
+        c2.addView(button("Розпакувати образи ISO в папку (для запуску в Winlator)") {
             if (destParent == null || (!directBox.isChecked && nameEdit.text.isBlank())) toast("Спочатку оберіть папку призначення й назву папки (крок 2)")
             else ensureAccessThen { pickIsoExtract.launch(arrayOf("*/*")) }
         })
-        installBtn = button("Встановити") { startInstall() }.apply { isEnabled = false }
-        root.addView(installBtn)
-        cancelBtn = button("Скасувати") { InstallService.cancel(this) }.apply { visibility = View.GONE }
-        root.addView(cancelBtn)
 
-        overallText = TextView(this).apply { textSize = 14f }
-        root.addView(overallText)
-        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
-        root.addView(progress)
-        arcBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, pad / 2, 0, pad / 2) }
-        root.addView(arcBox)
-        phase = TextView(this)
-        root.addView(phase)
-        logView = TextView(this).apply { textSize = 11f; typeface = android.graphics.Typeface.MONOSPACE }
+        // 3. встановлення
+        val c3 = card("3", "Встановлення", root)
+        installBtn = button("Встановити", true) { startInstall() }.apply { isEnabled = false }
+        c3.addView(installBtn)
+        cancelBtn = button("Скасувати") { InstallService.cancel(this) }.apply { visibility = View.GONE }
+        c3.addView(cancelBtn)
+        overallText = TextView(this).apply { textSize = 14f; setTextColor(Color.WHITE); setPadding(0, dp(8), 0, dp(4)) }
+        c3.addView(overallText)
+        progress = bar()
+        c3.addView(progress, LinearLayout.LayoutParams(-1, dp(8)))
+        arcBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(4)) }
+        c3.addView(arcBox)
+        phase = TextView(this).apply { textSize = 14f; setTextColor(Color.WHITE) }
+        c3.addView(phase)
+
+        // журнал
+        val c4 = card(null, "Журнал", root)
+        logView = TextView(this).apply { textSize = 11f; typeface = Typeface.MONOSPACE; setTextColor(Color.parseColor("#C7D0DC")) }
         logView.setTextIsSelectable(true)
         logScroll = ScrollView(this).apply {
             addView(logView)
+            background = rounded(Color.parseColor("#0B0E12"), 12)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
             // журнал лежить у зовнішньому ScrollView: без цього він не прокручується пальцем
             setOnTouchListener { v, _ -> v.parent.requestDisallowInterceptTouchEvent(true); false }
         }
-        root.addView(logScroll, LinearLayout.LayoutParams(-1, (360 * resources.displayMetrics.density).toInt()))
-        root.addView(button("Копіювати весь журнал") {
+        c4.addView(logScroll, LinearLayout.LayoutParams(-1, dp(320)))
+        c4.addView(button("Копіювати весь журнал") {
             val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
             cm.setPrimaryClip(android.content.ClipData.newPlainText("GameInstaller log", logView.text))
             android.widget.Toast.makeText(this, "Журнал скопійовано", android.widget.Toast.LENGTH_SHORT).show()
         })
 
-        setContentView(ScrollView(this).apply { addView(root) })
+        setContentView(ScrollView(this).apply { isFillViewport = true; setBackgroundColor(C_BG); addView(root) })
         if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
         val tr = File(filesDir, "trace.txt")
         if (tr.exists() && tr.length() > 0 && !File(filesDir, "crash.txt").exists() && !tr.readText().contains("ЗАВЕРШЕНО")) {
@@ -202,6 +239,54 @@ class MainActivity : AppCompatActivity() {
             logView.text = "КРАХ ПІД ЧАС МИНУЛОГО ЗАПУСКУ:\n" + f.readText().take(6000)
             f.delete()
         }
+    }
+
+    // ---- оформлення ----
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun rounded(color: Int, radius: Int, stroke: Int? = null) = GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(radius).toFloat(); if (stroke != null) setStroke(dp(1), stroke)
+    }
+    private fun hint(t: String) = TextView(this).apply { text = t; textSize = 13f; setTextColor(C_TEXT2); setPadding(0, 0, 0, dp(8)) }
+
+    private fun bar() = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+        max = 100
+        progressTintList = ColorStateList.valueOf(C_ACCENT)
+        progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#2A323D"))
+    }
+
+    private fun button(t: String, primary: Boolean = false, onClick: () -> Unit) = Button(this).apply {
+        text = t; isAllCaps = false; textSize = 15f; stateListAnimator = null
+        minHeight = dp(48); minimumHeight = dp(48)
+        val on = if (primary) C_ACCENT else Color.parseColor("#262D38")
+        val off = Color.parseColor("#1E242D")
+        background = StateListDrawable().apply {
+            addState(intArrayOf(-android.R.attr.state_enabled), rounded(off, 12))
+            addState(intArrayOf(android.R.attr.state_pressed), rounded(if (primary) Color.parseColor("#D49B1A") else Color.parseColor("#323B49"), 12))
+            addState(intArrayOf(), rounded(on, 12))
+        }
+        setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+            intArrayOf(Color.parseColor("#6B7482"), if (primary) Color.parseColor("#1A1405") else Color.WHITE)))
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
+        setOnClickListener { onClick() }
+    }
+
+    /** Картка кроку: кружечок із номером і заголовок; повертає контейнер для вмісту. */
+    private fun card(step: String?, title: String, parent: LinearLayout): LinearLayout {
+        val c = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(C_CARD, 18, C_STROKE)
+            setPadding(dp(16), dp(14), dp(16), dp(16))
+        }
+        c.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            if (step != null) addView(TextView(this@MainActivity).apply {
+                text = step; gravity = Gravity.CENTER; textSize = 13f; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor("#1A1405")); background = rounded(C_ACCENT, 100)
+            }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { rightMargin = dp(10) })
+            addView(TextView(this@MainActivity).apply { text = title; textSize = 17f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE) })
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        parent.addView(c, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        return c
     }
 
     override fun onStart() {

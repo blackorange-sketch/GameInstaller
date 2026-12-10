@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.GameInstaller" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">@color/gi_card</item>
+        <item name="colorPrimaryDark">@color/gi_bg</item>
+        <item name="colorAccent">@color/gi_accent</item>
+        <item name="android:colorAccent">@color/gi_accent</item>
+        <item name="android:windowBackground">@color/gi_bg</item>
+        <item name="android:statusBarColor">@color/gi_bg</item>
+        <item name="android:navigationBarColor">@color/gi_bg</item>
+        <item name="android:alertDialogTheme">@android:style/Theme.DeviceDefault.Dialog.Alert</item>
+    </style>
+</resources>

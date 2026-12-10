@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="gi_bg">#0F1216</color>
+    <color name="gi_card">#1A1F26</color>
+    <color name="gi_accent">#F0B429</color>
+    <color name="gi_icon_bg">#161B24</color>
+</resources>
