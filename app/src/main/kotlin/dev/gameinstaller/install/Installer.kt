@@ -108,6 +108,53 @@ class Installer(private val ctx: Context) {
         return if (timedOut.get()) -2 else code
     }
 
+    private fun installSim(sim: dev.gameinstaller.sim.SimArchive, destDir: File, tmpD: File) {
+        val bin = File(ctx.applicationInfo.nativeLibraryDir, "libsimcab.so")
+        require(bin.exists()) { "У збірці немає libsimcab.so. Зберіть APK через CI." }
+        require(!sim.rawMode) { "Цей Smart Install Maker без CAB-контейнера (старий формат) ще не підтримується." }
+        InstallState.log("Smart Install Maker: томів ${sim.volumes.size}, ${PathUtil.human(sim.total)}, вміст з ${sim.contentOffset}, файлів у таблиці ${sim.paths.size}")
+        val map = File(tmpD, "sim_map.txt")
+        map.writeText(sim.paths.withIndex().filter { it.value.isNotEmpty() }.joinToString("\n") { "${it.index}\t${it.value}" } + "\n")
+        fun cmd(mode: String) = listOf(bin.path, mode, "-O", sim.contentOffset.toString(), "-L", sim.contentLen.toString()) +
+            (if (mode == "-x") listOf("-o", destDir.path, "-m", map.path) else emptyList()) + listOf("--") + sim.volumes.map { it.path }
+        fun exec(mode: String, onLine: (String) -> Unit): Int {
+            val p = ProcessBuilder(cmd(mode)).redirectErrorStream(true).start()
+            procs.add(p)
+            try { BufferedReader(InputStreamReader(p.inputStream, Charsets.UTF_8)).useLines { it.forEach(onLine) } }
+            catch (e: java.io.IOException) { if (!cancelled) throw e }
+            val c = p.waitFor(); procs.remove(p); return c
+        }
+        InstallState.update(phase = "Читаю каталог Smart Install Maker…")
+        var count = 0; var bytes = 0L
+        val tail = ArrayDeque<String>()
+        fun keep(l: String) { tail.addLast(l); if (tail.size > 12) tail.removeFirst() }
+        val c1 = exec("-l") { l ->
+            if (l.startsWith("@@F ")) { count++; bytes += l.split(' ').getOrNull(1)?.toLongOrNull() ?: 0 } else keep(l)
+            if (l.startsWith("@@M")) InstallState.log("SIM CAB: режим ${l.substringAfter(' ')}")
+        }
+        if (cancelled) throw InterruptedException()
+        if (c1 != 0 || count == 0) {
+            tail.forEach { InstallState.log("[simcab] $it") }
+            error("Не вдалося прочитати CAB усередині Smart Install Maker (код $c1, файлів $count). Дивіться журнал.")
+        }
+        InstallState.log("Файлів у контейнері: $count, ${PathUtil.human(bytes)}")
+        require(StatFs((destDir.parentFile ?: destDir).path).availableBytes > bytes) { "Мало місця: потрібно ${PathUtil.human(bytes)}" }
+        InstallState.update(phase = "Розпаковую Smart Install Maker…", percent = 0)
+        var lastPct = -1
+        val c2 = exec("-x") { l ->
+            if (l.startsWith("@@P ")) {
+                val q = l.split(' ', limit = 4)
+                val d = q.getOrNull(1)?.toLongOrNull() ?: 0; val t = q.getOrNull(2)?.toLongOrNull() ?: 1
+                val pct = (d * 100 / t.coerceAtLeast(1)).toInt().coerceIn(0, 99)
+                if (pct != lastPct) { lastPct = pct; InstallState.update(percent = pct) }
+            } else if (l.startsWith("@@E") || l.startsWith("@@D") || l.contains("rror")) { InstallState.log("[simcab] $l"); keep(l) }
+        }
+        if (cancelled) throw InterruptedException()
+        require(c2 == 0) { "Помилка розпаковки Smart Install Maker (код $c2). Дивіться журнал." }
+        if (File(destDir, "_unmapped").isDirectory) InstallState.log("Файли без імені в таблиці лежать у _unmapped")
+        File(destDir, "_other").takeIf { it.isDirectory }?.let { InstallState.log("Службові/системні файли інсталятора (не гра): _other") }
+    }
+
     /**
      * @param jobsIn архіви: path відносний до кореня джерела ('/' як роздільник)
      * @param setupRel шлях до exe-інсталятора Inno у джерелі (для файлів контейнера й зовнішніх файлів)
@@ -146,6 +193,17 @@ class Installer(private val ctx: Context) {
                 }
                 InstallState.update(percent = 0)
                 return out
+            }
+
+            // Smart Install Maker (Setup.exe + pack2.pak…): окремий шлях через libsimcab.so
+            if (setupRel != null) {
+                val sim = dev.gameinstaller.sim.Sim.open(fs, setupRel)
+                if (sim != null) {
+                    installSim(sim, destDir, tmpD)
+                    if (cancelled) throw InterruptedException()
+                    InstallState.update(running = false, phase = "Готово", percent = 100, finished = true)
+                    return
+                }
             }
 
             // 0) файли самого інсталятора: контейнер Inno і «зовнішні» файли з диска; архіви потім перезапишуть однакові

@@ -395,6 +395,7 @@ class MainActivity : AppCompatActivity() {
     private fun innoError(b: ByteArray): String? {
         try { InnoHeader.load(b); return null } catch (e: Throwable) {
             val l = String(b, Charsets.ISO_8859_1)
+            if ("Smart Install Maker" in l) return null
             val kind = when {
                 "Nullsoft" in l -> "схоже на NSIS"
                 "Inno Setup" in l -> "є напис Inno Setup, але розбір не вдався"
@@ -410,6 +411,12 @@ class MainActivity : AppCompatActivity() {
     /** Аналіз одного інсталятора [setupRel] у fs (fs вказує на папку, де він лежить). */
     private fun analyzeFs(fs: SourceFs, setupRel: String, isoFiles: List<File>, inner: String, srcRoot: File?): Analysis {
         Trace.t("analyzeFs $setupRel")
+        dev.gameinstaller.sim.Sim.open(fs, setupRel)?.let { sim ->
+            val title = File(setupRel).nameWithoutExtension.ifBlank { "SIM" }
+            val msg = "Smart Install Maker: ${File(setupRel).name}\nТомів: ${sim.volumes.size} (" + sim.volumes.joinToString { it.name } + "), разом ${PathUtil.human(sim.total)}\nФайлів у таблиці: ${sim.paths.count { it.isNotEmpty() }}"
+            return Analysis(title, msg, ScriptScan.Info("", "", "", emptyList(), emptyList(), emptyList(), emptyList()), emptyList(), emptyList(),
+                setupRel, sim.paths.size, isoFiles, inner, srcRoot, direct = false)
+        }
         val h = InnoHeader.load(fs.readHead(setupRel, dev.gameinstaller.install.HEAD_MAX))
         Trace.t("заголовок Inno прочитано: ${h.header.size} байт")
         // повний розбір скрипту потрібен лише інсталяторам із FreeArc (ISArcExtract/ISDone/unarc); GOG та подібні його не мають
