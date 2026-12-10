@@ -160,6 +160,16 @@ int main(int argc, char **argv) {
         if (mf) fclose(mf);
     }
 
+    {
+        int nf = 0, nfo = 0; for (struct mscabd_file *f = cab->files; f; f = f->next) nf++;
+        printf("@@H len=%u files=%d flags=%d set=%d idx=%d base=%lld next=%p\n", cab->length, nf, cab->flags, cab->set_id, cab->set_index, (long long)cab->base_offset, (void *)cab->next);
+        for (struct mscabd_folder *fo = cab->folders; fo; fo = fo->next) {
+            if (nfo++ < 6) printf("@@H folder comp=%d blocks=%u\n", fo->comp_type, fo->num_blocks);
+        }
+        printf("@@H folders=%d region_len=%lld\n", nfo, (long long)G.len);
+        unsigned char t[24] = {0}; off_t at = G.off + (off_t)cab->length - (mode == 0 ? 0 : 0);
+        if (at + 24 <= acc) { vread_abs(&G, at, t, 24); printf("@@H after-cab@%lld:", (long long)at); for (int q = 0; q < 24; q++) printf(" %02x", t[q]); printf("\n"); }
+    }
     long long total = 0, done = 0;
     for (struct mscabd_file *f = cab->files; f; f = f->next) total += f->length;
     int errors = 0;

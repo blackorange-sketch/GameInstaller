@@ -61,6 +61,11 @@ object Sim {
         "34" to "Templates", "35" to "CommonTemplates", "36" to "ProgramFiles64",
     )
 
+    /** Діагностика останнього розбору (потрапляє в журнал). */
+    val diag = StringBuilder()
+
+    private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
+
     /** Повертає розібраний архів або null, якщо [setupRel] — не SIM (або джерело не є звичайною папкою). */
     fun open(fs: SourceFs, setupRel: String): SimArchive? {
         val exe = fs.localFile(setupRel) ?: return null
@@ -70,12 +75,18 @@ object Sim {
             .mapNotNull { n -> Regex("""(?i)^pack(\d+)\.pak$""").find(n.substringAfterLast('/'))?.let { it.groupValues[1].toInt() to (if (dir.isEmpty()) n else "$dir/$n") } }
             .sortedBy { it.first }
             .mapNotNull { fs.localFile(it.second) }
+        diag.setLength(0)
+        for (f in listOf(exe) + paks) runCatching {
+            val l = f.length(); val tl = SimVolumes(listOf(f)).read(l - 0x24, 0x24)
+            diag.append("${f.name}: ${l} Б, хвіст ${hex(tl)}\n")
+        }
         val tries = ArrayList<List<File>>()
         if (paks.isNotEmpty()) tries.add(listOf(exe) + paks)
         tries.add(listOf(exe))
         for (files in tries) {
-            val r = runCatching { tryOpen(files) }.getOrNull()
-            if (r != null) return r
+            val r = runCatching { tryOpen(files) }.onFailure { diag.append("спроба ${files.size} томів: ${it.message}\n") }.getOrNull()
+            if (r != null) { diag.append("обрано ${files.size} томів\n"); return r }
+            diag.append("спроба ${files.size} томів: не підійшла\n")
         }
         return null
     }
@@ -134,6 +145,7 @@ object Sim {
         }
         val paths = names.map { row -> normPath(String(row[1], charset)) }
 
+        diag.append("strings=$strings rtOff=$rtOff rtLen=$rtLen cOff=$cOff end=$end nStr=$nStr h95=${sc(95)} h117=${sc(117)} h118=${sc(118)} files=${names.size} lang=$lid\n")
         val raw = sc(117) + sc(118) == 0
         return SimArchive(files, v.total, cOff, end - cOff, raw, paths)
     }

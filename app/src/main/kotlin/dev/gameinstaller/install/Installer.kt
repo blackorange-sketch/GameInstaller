@@ -113,6 +113,7 @@ class Installer(private val ctx: Context) {
         require(bin.exists()) { "У збірці немає libsimcab.so. Зберіть APK через CI." }
         require(!sim.rawMode) { "Цей Smart Install Maker без CAB-контейнера (старий формат) ще не підтримується." }
         InstallState.log("Smart Install Maker: томів ${sim.volumes.size}, ${PathUtil.human(sim.total)}, вміст з ${sim.contentOffset}, файлів у таблиці ${sim.paths.size}")
+        dev.gameinstaller.sim.Sim.diag.toString().lines().filter { it.isNotBlank() }.forEach { InstallState.log("[SIM] $it") }
         val map = File(tmpD, "sim_map.txt")
         map.writeText(sim.paths.withIndex().filter { it.value.isNotEmpty() }.joinToString("\n") { "${it.index}\t${it.value}" } + "\n")
         fun cmd(mode: String) = listOf(bin.path, mode, "-O", sim.contentOffset.toString(), "-L", sim.contentLen.toString()) +
@@ -130,7 +131,7 @@ class Installer(private val ctx: Context) {
         fun keep(l: String) { tail.addLast(l); if (tail.size > 12) tail.removeFirst() }
         val c1 = exec("-l") { l ->
             if (l.startsWith("@@F ")) { count++; bytes += l.split(' ').getOrNull(1)?.toLongOrNull() ?: 0 } else keep(l)
-            if (l.startsWith("@@M")) InstallState.log("SIM CAB: режим ${l.substringAfter(' ')}")
+            if (l.startsWith("@@M") || l.startsWith("@@H")) InstallState.log("SIM CAB: ${l.substring(3).trim()}")
         }
         if (cancelled) throw InterruptedException()
         if (c1 != 0 || count == 0) {
