@@ -117,7 +117,8 @@ class Installer(private val ctx: Context) {
         val map = File(tmpD, "sim_map.txt")
         map.writeText(sim.paths.withIndex().filter { it.value.isNotEmpty() }.joinToString("\n") { "${it.index}\t${it.value}" } + "\n")
         fun cmd(mode: String) = listOf(bin.path, mode, "-O", sim.contentOffset.toString(), "-L", sim.contentLen.toString()) +
-            (if (mode == "-x") listOf("-o", destDir.path, "-m", map.path) else emptyList()) + listOf("--") + sim.volumes.map { it.path }
+            (if (mode == "-x") listOf("-o", destDir.path, "-m", map.path) else emptyList()) +
+            listOf("-T", "36") + (if (sim.chunk > 0) listOf("-C", sim.chunk.toString(), "-N", sim.chunks.toString(), "-R", sim.rest.toString()) else emptyList()) + listOf("--") + sim.volumes.map { it.path }
         fun exec(mode: String, onLine: (String) -> Unit): Int {
             val p = ProcessBuilder(cmd(mode)).redirectErrorStream(true).start()
             procs.add(p)
@@ -143,6 +144,7 @@ class Installer(private val ctx: Context) {
         InstallState.update(phase = "Розпаковую Smart Install Maker…", percent = 0)
         var lastPct = -1
         val c2 = exec("-x") { l ->
+            if (l.startsWith("@@T ")) InstallState.log("SIM: до розпаковки ${l.substring(4)} (байт, файлів)")
             if (l.startsWith("@@P ")) {
                 val q = l.split(' ', limit = 4)
                 val d = q.getOrNull(1)?.toLongOrNull() ?: 0; val t = q.getOrNull(2)?.toLongOrNull() ?: 1

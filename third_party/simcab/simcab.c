@@ -19,14 +19,15 @@ typedef struct {
     off_t *size, *start;
     FILE **fp;
     off_t off, len;
+    off_t chunk, rest; int nch;
     int mode; /* 0: як є; 1: до даних дописати "MSCF"; 2: перші 4 байти замінити на "MSCF" */
 } VSrc;
 
-typedef struct { int virt; VSrc *v; off_t pos; FILE *fp; } VFile;
+typedef struct { int virt; VSrc *v; off_t pos; FILE *fp; off_t off, len; } VFile;
 
 static VSrc G;
 
-static off_t vsize(VSrc *v) { return v->len + (v->mode == 1 ? 4 : 0); }
+static off_t vsize(VFile *f) { return f->len + (f->v->mode == 1 ? 4 : 0); }
 
 static int vread_abs(VSrc *v, off_t a, unsigned char *buf, size_t want) {
     size_t done = 0;
@@ -50,7 +51,15 @@ static struct mspack_file *s_open(struct mspack_system *sys, const char *fn, int
     (void)sys;
     VFile *f = calloc(1, sizeof *f);
     if (!f) return NULL;
-    if (mode == MSPACK_SYS_OPEN_READ && strcmp(fn, "virtual:") == 0) { f->virt = 1; f->v = &G; return (struct mspack_file *)f; }
+    if (mode == MSPACK_SYS_OPEN_READ && strncmp(fn, "virtual:", 8) == 0) {
+        int k = atoi(fn + 8);
+        f->virt = 1; f->v = &G;
+        if (G.chunk > 0) {
+            f->off = G.off + (off_t)k * G.chunk;
+            f->len = (k == G.nch - 1 && G.rest > 0) ? G.rest : G.chunk;
+        } else { f->off = G.off; f->len = G.len; }
+        return (struct mspack_file *)f;
+    }
     const char *m = mode == MSPACK_SYS_OPEN_READ ? "rb" : mode == MSPACK_SYS_OPEN_WRITE ? "wb" :
                     mode == MSPACK_SYS_OPEN_UPDATE ? "r+b" : "ab";
     f->fp = fopen(fn, m);
@@ -63,13 +72,13 @@ static int s_read(struct mspack_file *mf, void *buf, int bytes) {
     if (!f) return -1;
     if (!f->virt) return (int)fread(buf, 1, (size_t)bytes, f->fp);
     VSrc *v = f->v; unsigned char *b = buf; int got = 0;
-    off_t total = vsize(v);
+    off_t total = vsize(f);
     while (got < bytes && f->pos < total) {
         if (v->mode == 1 && f->pos < 4) { b[got++] = "MSCF"[f->pos]; f->pos++; continue; }
         off_t r = v->mode == 1 ? f->pos - 4 : f->pos;
         int want = bytes - got;
-        if ((off_t)want > v->len - r) want = (int)(v->len - r);
-        int k = vread_abs(v, v->off + r, b + got, (size_t)want);
+        if ((off_t)want > f->len - r) want = (int)(f->len - r);
+        int k = vread_abs(v, f->off + r, b + got, (size_t)want);
         if (k < 0) return -1;
         if (k == 0) break;
         if (v->mode == 2) for (int i = 0; i < k; i++) { off_t q = f->pos + i; if (q < 4) b[got + i] = "MSCF"[q]; }
@@ -86,8 +95,8 @@ static int s_seek(struct mspack_file *mf, off_t off, int mode) {
     VFile *f = (VFile *)mf;
     if (!f) return -1;
     if (!f->virt) return fseeko(f->fp, off, mode == MSPACK_SYS_SEEK_START ? SEEK_SET : mode == MSPACK_SYS_SEEK_CUR ? SEEK_CUR : SEEK_END);
-    off_t t = mode == MSPACK_SYS_SEEK_START ? off : mode == MSPACK_SYS_SEEK_CUR ? f->pos + off : vsize(f->v) + off;
-    if (t < 0 || t > vsize(f->v)) return -1;
+    off_t t = mode == MSPACK_SYS_SEEK_START ? off : mode == MSPACK_SYS_SEEK_CUR ? f->pos + off : vsize(f) + off;
+    if (t < 0 || t > vsize(f)) return -1;
     f->pos = t; return 0;
 }
 static off_t s_tell(struct mspack_file *mf) { VFile *f = (VFile *)mf; return !f ? 0 : f->virt ? f->pos : ftello(f->fp); }
@@ -105,7 +114,7 @@ static void mkdirs(char *path) {
 static unsigned rd32(const unsigned char *b) { return b[0] | (b[1] << 8) | (b[2] << 16) | ((unsigned)b[3] << 24); }
 
 int main(int argc, char **argv) {
-    int extract = 0, mode = -1; const char *outdir = ".", *mapf = NULL;
+    int extract = 0, mode = -1; off_t trim = 0; const char *outdir = ".", *mapf = NULL;
     int i = 1;
     for (; i < argc; i++) {
         if (!strcmp(argv[i], "--")) { i++; break; }
@@ -113,6 +122,10 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "-x")) extract = 1;
         else if (!strcmp(argv[i], "-O") && i + 1 < argc) G.off = atoll(argv[++i]);
         else if (!strcmp(argv[i], "-L") && i + 1 < argc) G.len = atoll(argv[++i]);
+        else if (!strcmp(argv[i], "-C") && i + 1 < argc) G.chunk = atoll(argv[++i]);
+        else if (!strcmp(argv[i], "-N") && i + 1 < argc) G.nch = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "-R") && i + 1 < argc) G.rest = atoll(argv[++i]);
+        else if (!strcmp(argv[i], "-T") && i + 1 < argc) trim = atoll(argv[++i]);
         else if (!strcmp(argv[i], "-M") && i + 1 < argc) mode = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-o") && i + 1 < argc) outdir = argv[++i];
         else if (!strcmp(argv[i], "-m") && i + 1 < argc) mapf = argv[++i];
@@ -126,16 +139,18 @@ int main(int argc, char **argv) {
         G.name[k] = argv[i + k];
         struct stat st;
         if (stat(G.name[k], &st) != 0) { printf("@@E stat %s\n", G.name[k]); return 2; }
-        G.size[k] = st.st_size; G.start[k] = acc; acc += st.st_size;
+        G.size[k] = st.st_size; if (k == 0) st.st_size -= trim; G.size[k] = st.st_size; G.start[k] = acc; acc += st.st_size;
     }
     if (G.off + G.len > acc) { printf("@@E range %lld+%lld>%lld\n", (long long)G.off, (long long)G.len, (long long)acc); return 2; }
 
+    if (G.chunk > 0 && G.rest > 0) G.nch += 1; /* -N — кількість повних шматків; останній неповний додається */
+    if (G.chunk > 0 && G.nch <= 0) G.nch = 1;
     if (mode < 0) {
         unsigned char h[16] = {0};
         vread_abs(&G, G.off, h, 16);
         if (!memcmp(h, "MSCF", 4)) mode = 0;
-        else if (rd32(h + 4) == 0 && rd32(h + 8) > 0x30 && (off_t)rd32(h + 8) <= G.len + 4) mode = 2;
-        else if (rd32(h) == 0 && rd32(h + 4) > 0x30 && (off_t)rd32(h + 4) <= G.len + 4) mode = 1;
+        else if (rd32(h + 4) == 0 && rd32(h + 8) > 0x30 && (off_t)rd32(h + 8) <= (G.chunk > 0 ? G.chunk : G.len) + 4) mode = 2;
+        else if (rd32(h) == 0 && rd32(h + 4) > 0x30 && (off_t)rd32(h + 4) <= (G.chunk > 0 ? G.chunk : G.len) + 4) mode = 1;
         else { printf("@@E nocab %02x%02x%02x%02x%02x%02x%02x%02x\n", h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]); return 3; }
     }
     G.mode = mode;
@@ -143,8 +158,8 @@ int main(int argc, char **argv) {
 
     struct mscab_decompressor *cabd = mspack_create_cab_decompressor(&SYS);
     if (!cabd) return 4;
-    struct mscabd_cabinet *cab = cabd->open(cabd, "virtual:");
-    if (!cab) { printf("@@E open %d\n", cabd->last_error(cabd)); return 5; }
+    int N = G.chunk > 0 ? G.nch : 1;
+    char name[64];
 
     char **map = NULL; int nmap = 0;
     if (extract && mapf) {
@@ -160,36 +175,53 @@ int main(int argc, char **argv) {
         if (mf) fclose(mf);
     }
 
-    {
-        int nf = 0, nfo = 0; for (struct mscabd_file *f = cab->files; f; f = f->next) nf++;
-        printf("@@H len=%u files=%d flags=%d set=%d idx=%d base=%lld next=%p\n", cab->length, nf, cab->flags, cab->set_id, cab->set_index, (long long)cab->base_offset, (void *)cab->next);
-        for (struct mscabd_folder *fo = cab->folders; fo; fo = fo->next) {
-            if (nfo++ < 6) printf("@@H folder comp=%d blocks=%u\n", fo->comp_type, fo->num_blocks);
-        }
-        printf("@@H folders=%d region_len=%lld\n", nfo, (long long)G.len);
-        unsigned char t[24] = {0}; off_t at = G.off + (off_t)cab->length - (mode == 0 ? 0 : 0);
-        if (at + 24 <= acc) { vread_abs(&G, at, t, 24); printf("@@H after-cab@%lld:", (long long)at); for (int q = 0; q < 24; q++) printf(" %02x", t[q]); printf("\n"); }
-    }
-    long long total = 0, done = 0;
-    for (struct mscabd_file *f = cab->files; f; f = f->next) total += f->length;
+    /* які імена вже оброблено (імена — числові індекси) */
+    long dmax = (nmap > 0 ? nmap : 0) + 4000000L;
+    unsigned char *seen = calloc(dmax / 8 + 1, 1);
+    long long total = 0, done = 0, nfiles = 0;
     int errors = 0;
-    for (struct mscabd_file *f = cab->files; f; f = f->next) {
-        if (!extract) { printf("@@F %u %s\n", f->length, f->filename); continue; }
-        const char *rel = f->filename; char alt[600];
-        if (map) {
-            char *e; long idx = strtol(f->filename, &e, 10);
-            if (*e == 0 && idx >= 0 && idx < nmap && map[idx]) rel = map[idx];
-            else { snprintf(alt, sizeof alt, "_unmapped/%s", f->filename); rel = alt; }
+
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass == 1 && !extract) break;
+        memset(seen, 0, dmax / 8 + 1);
+        for (int k = 0; k < N; k++) {
+            snprintf(name, sizeof name, "virtual:%d", k);
+            struct mscabd_cabinet *cab = cabd->open(cabd, name);
+            if (!cab) { printf("@@E open %d chunk %d\n", cabd->last_error(cabd), k); errors++; continue; }
+            if (k == 0 && pass == 0) {
+                int nf = 0, nfo = 0; for (struct mscabd_file *f = cab->files; f; f = f->next) nf++;
+                printf("@@H len=%u files=%d flags=%d set=%d idx=%d chunks=%d\n", cab->length, nf, cab->flags, cab->set_id, cab->set_index, N);
+                for (struct mscabd_folder *fo = cab->folders; fo; fo = fo->next) if (nfo++ < 3) printf("@@H folder comp=%d blocks=%u\n", fo->comp_type, fo->num_blocks);
+            }
+            int own = 0; for (struct mscabd_file *f = cab->files; f; f = f->next) own++;
+            if (pass == 1 && (cab->flags & 2) && k + 1 < N) {
+                snprintf(name, sizeof name, "virtual:%d", k + 1);
+                struct mscabd_cabinet *nx = cabd->open(cabd, name);
+                if (nx) { int e = cabd->append(cabd, cab, nx); if (e != MSPACK_ERR_OK) { printf("@@E append %d chunk %d\n", e, k); } }
+            }
+            int c = 0;
+            for (struct mscabd_file *f = cab->files; f && c < own; f = f->next, c++) {
+                char *e; long idx = strtol(f->filename, &e, 10);
+                int numeric = (*e == 0 && idx >= 0 && idx < dmax);
+                if (numeric) { if (seen[idx >> 3] & (1 << (idx & 7))) continue; seen[idx >> 3] |= 1 << (idx & 7); }
+                if (pass == 0) { total += f->length; nfiles++; if (!extract) printf("@@F %u %s\n", f->length, f->filename); continue; }
+                const char *rel = f->filename; char alt[600];
+                if (map) {
+                    if (numeric && idx < nmap && map[idx]) rel = map[idx];
+                    else { snprintf(alt, sizeof alt, "_unmapped/%s", f->filename); rel = alt; }
+                }
+                char out[4600]; snprintf(out, sizeof out, "%s/%s", outdir, rel);
+                mkdirs(out);
+                int err = cabd->extract(cabd, f, out);
+                if (err != MSPACK_ERR_OK) { printf("@@E extract %d chunk %d %s\n", err, k, rel); errors++; }
+                done += f->length;
+                printf("@@P %lld %lld %s\n", done, total, rel);
+                fflush(stdout);
+            }
+            cabd->close(cabd, cab);
         }
-        char out[4600]; snprintf(out, sizeof out, "%s/%s", outdir, rel);
-        mkdirs(out);
-        int err = cabd->extract(cabd, f, out);
-        if (err != MSPACK_ERR_OK) { printf("@@E extract %d %s\n", err, rel); errors++; }
-        done += f->length;
-        printf("@@P %lld %lld %s\n", done, total, rel);
-        fflush(stdout);
+        if (pass == 0 && extract) printf("@@T %lld %lld\n", total, nfiles);
     }
-    cabd->close(cabd, cab);
     mspack_destroy_cab_decompressor(cabd);
     printf("@@D %d\n", errors);
     return errors ? 6 : 0;

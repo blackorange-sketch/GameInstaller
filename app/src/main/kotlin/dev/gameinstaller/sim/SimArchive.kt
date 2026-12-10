@@ -45,6 +45,8 @@ class SimArchive(
     val contentOffset: Long,
     val contentLen: Long,
     val rawMode: Boolean,
+    /** Вміст ріжеться на незалежні CAB-шматки по [chunk] байтів ([chunks] повних + останній неповний [rest]); 0 — один CAB. */
+    val chunk: Long = 0, val chunks: Int = 0, val rest: Long = 0,
     /** Відносні шляхи файлів за індексом (порожній = пропустити). */
     val paths: List<String>,
 )
@@ -92,7 +94,9 @@ object Sim {
     }
 
     private fun tryOpen(files: List<File>): SimArchive? {
-        val v = SimVolumes(files)
+        val all = SimVolumes(files)
+        // трейлер лежить наприкінці Setup.exe (першого тому); packN.pak — це продовження вмісту без власного трейлера
+        val v = SimVolumes(listOf(files[0]))
         if (v.total < 0x2000) return null
         val t = ByteBuffer.wrap(v.read(v.total - 0x24, 0x24)).order(ByteOrder.LITTLE_ENDIAN)
         val strings = t.getLong(); val rtLen = t.getLong(); val rtOff = t.getLong(); val cOff = t.getLong()
@@ -147,7 +151,15 @@ object Sim {
 
         diag.append("strings=$strings rtOff=$rtOff rtLen=$rtLen cOff=$cOff end=$end nStr=$nStr h95=${sc(95)} h117=${sc(117)} h118=${sc(118)} files=${names.size} lang=$lid\n")
         val raw = sc(117) + sc(118) == 0
-        return SimArchive(files, v.total, cOff, end - cOff, raw, paths)
+        val contentLen = all.total - 0x24 - cOff
+        val chunk = sc(95).toLong(); val nch = sc(117); val rest = sc(118).toLong()
+        val chunked = chunk > 0 && nch > 0
+        if (chunked) {
+            val want = chunk * nch + rest
+            diag.append("шматків $nch×$chunk + $rest = $want; вміст у томах $contentLen\n")
+            if (want != contentLen) return null
+        } else if (files.size > 1) return null
+        return SimArchive(files, all.total, cOff, contentLen, raw, paths, if (chunked) chunk else 0, if (chunked) nch else 0, if (chunked) rest else 0)
     }
 
     fun normPath(s: String): String {
