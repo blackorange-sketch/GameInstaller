@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <stdarg.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include "mspack.h"
@@ -100,7 +101,13 @@ static int s_seek(struct mspack_file *mf, off_t off, int mode) {
     f->pos = t; return 0;
 }
 static off_t s_tell(struct mspack_file *mf) { VFile *f = (VFile *)mf; return !f ? 0 : f->virt ? f->pos : ftello(f->fp); }
-static void s_msg(struct mspack_file *f, const char *fmt, ...) { (void)f; (void)fmt; }
+static int g_msgs = 0;
+static void s_msg(struct mspack_file *f, const char *fmt, ...) {
+    (void)f;
+    if (g_msgs++ >= 40) return;
+    char b[400]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap);
+    printf("@@L %s\n", b); fflush(stdout);
+}
 static void *s_alloc(struct mspack_system *sys, size_t n) { (void)sys; return malloc(n); }
 static void s_free(void *p) { free(p); }
 static void s_copy(void *s, void *d, size_t n) { memcpy(d, s, n); }
@@ -160,6 +167,7 @@ int main(int argc, char **argv) {
     if (!cabd) return 4;
     int N = G.chunk > 0 ? G.nch : 1;
     char name[64];
+    #define OPENCAB(k) ({ char *nm_ = malloc(32); snprintf(nm_, 32, "virtual:%d", (k)); cabd->open(cabd, nm_); })
 
     char **map = NULL; int nmap = 0;
     if (extract && mapf) {
@@ -181,30 +189,50 @@ int main(int argc, char **argv) {
     long long total = 0, done = 0, nfiles = 0;
     int errors = 0;
 
-    for (int pass = 0; pass < 2; pass++) {
-        if (pass == 1 && !extract) break;
+    #define MARK(idx) (seen[(idx) >> 3] |= 1 << ((idx) & 7))
+    #define SEEN(idx) (seen[(idx) >> 3] & (1 << ((idx) & 7)))
+    /* прохід 0: сумарний розмір (кожен шматок окремо, дублікати імен відкидаються) */
+    for (int k = 0; k < N; k++) {
+        struct mscabd_cabinet *cab = OPENCAB(k);
+        if (!cab) { printf("@@E open %d chunk %d\n", cabd->last_error(cabd), k); errors++; continue; }
+        if (k == 0) {
+            int nf = 0, nfo = 0; for (struct mscabd_file *f = cab->files; f; f = f->next) nf++;
+            printf("@@H len=%u files=%d flags=%d set=%d idx=%d chunks=%d\n", cab->length, nf, cab->flags, cab->set_id, cab->set_index, N);
+            for (struct mscabd_folder *fo = cab->folders; fo; fo = fo->next) if (nfo++ < 3) printf("@@H folder comp=%d blocks=%u\n", fo->comp_type, fo->num_blocks);
+        }
+        for (struct mscabd_file *f = cab->files; f; f = f->next) {
+            char *e; long idx = strtol(f->filename, &e, 10);
+            if (*e == 0 && idx >= 0 && idx < dmax) { if (SEEN(idx)) continue; MARK(idx); }
+            total += f->length; nfiles++;
+            if (!extract) printf("@@F %u %s\n", f->length, f->filename);
+        }
+        cabd->close(cabd, cab);
+    }
+    if (extract) {
+        printf("@@T %lld %lld\n", total, nfiles);
         memset(seen, 0, dmax / 8 + 1);
-        for (int k = 0; k < N; k++) {
-            snprintf(name, sizeof name, "virtual:%d", k);
-            struct mscabd_cabinet *cab = cabd->open(cabd, name);
-            if (!cab) { printf("@@E open %d chunk %d\n", cabd->last_error(cabd), k); errors++; continue; }
-            if (k == 0 && pass == 0) {
-                int nf = 0, nfo = 0; for (struct mscabd_file *f = cab->files; f; f = f->next) nf++;
-                printf("@@H len=%u files=%d flags=%d set=%d idx=%d chunks=%d\n", cab->length, nf, cab->flags, cab->set_id, cab->set_index, N);
-                for (struct mscabd_folder *fo = cab->folders; fo; fo = fo->next) if (nfo++ < 3) printf("@@H folder comp=%d blocks=%u\n", fo->comp_type, fo->num_blocks);
+        int k = 0;
+        while (k < N) {
+            struct mscabd_cabinet *cab = OPENCAB(k);
+            if (!cab) { printf("@@E open %d chunk %d\n", cabd->last_error(cabd), k); errors++; k++; continue; }
+            /* ланцюжок: наступний шматок приєднуємо, якщо його перший файл — продовження файлу з останньої теки */
+            struct mscabd_cabinet *tail = cab; int kk = k;
+            while (kk + 1 < N && (tail->flags & 2)) {
+                struct mscabd_folder *lf = cab->folders; while (lf && lf->next) lf = lf->next;
+                struct mscabd_cabinet *nx = OPENCAB(kk + 1);
+                if (!nx) break;
+                int cont = 0;
+                if (nx->files && lf) for (struct mscabd_file *f = cab->files; f; f = f->next)
+                    if (f->folder == lf && strcmp(f->filename, nx->files->filename) == 0) { cont = 1; break; }
+                if (!cont) { cabd->close(cabd, nx); break; }
+                int e = cabd->append(cabd, tail, nx);
+                if (e != MSPACK_ERR_OK) { printf("@@E append %d chunk %d\n", e, kk); cabd->close(cabd, nx); break; }
+                tail = nx; kk++;
             }
-            int own = 0; for (struct mscabd_file *f = cab->files; f; f = f->next) own++;
-            if (pass == 1 && (cab->flags & 2) && k + 1 < N) {
-                snprintf(name, sizeof name, "virtual:%d", k + 1);
-                struct mscabd_cabinet *nx = cabd->open(cabd, name);
-                if (nx) { int e = cabd->append(cabd, cab, nx); if (e != MSPACK_ERR_OK) { printf("@@E append %d chunk %d\n", e, k); } }
-            }
-            int c = 0;
-            for (struct mscabd_file *f = cab->files; f && c < own; f = f->next, c++) {
+            for (struct mscabd_file *f = cab->files; f; f = f->next) {
                 char *e; long idx = strtol(f->filename, &e, 10);
                 int numeric = (*e == 0 && idx >= 0 && idx < dmax);
-                if (numeric) { if (seen[idx >> 3] & (1 << (idx & 7))) continue; seen[idx >> 3] |= 1 << (idx & 7); }
-                if (pass == 0) { total += f->length; nfiles++; if (!extract) printf("@@F %u %s\n", f->length, f->filename); continue; }
+                if (numeric) { if (SEEN(idx)) continue; MARK(idx); }
                 const char *rel = f->filename; char alt[600];
                 if (map) {
                     if (numeric && idx < nmap && map[idx]) rel = map[idx];
@@ -219,8 +247,8 @@ int main(int argc, char **argv) {
                 fflush(stdout);
             }
             cabd->close(cabd, cab);
+            k = kk + 1;
         }
-        if (pass == 0 && extract) printf("@@T %lld %lld\n", total, nfiles);
     }
     mspack_destroy_cab_decompressor(cabd);
     printf("@@D %d\n", errors);

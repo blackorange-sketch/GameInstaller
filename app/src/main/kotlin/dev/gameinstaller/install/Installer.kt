@@ -143,6 +143,7 @@ class Installer(private val ctx: Context) {
         require(StatFs((destDir.parentFile ?: destDir).path).availableBytes > bytes) { "Мало місця: потрібно ${PathUtil.human(bytes)}" }
         InstallState.update(phase = "Розпаковую Smart Install Maker…", percent = 0)
         var lastPct = -1
+        var errCount = 0
         val c2 = exec("-x") { l ->
             if (l.startsWith("@@T ")) InstallState.log("SIM: до розпаковки ${l.substring(4)} (байт, файлів)")
             if (l.startsWith("@@P ")) {
@@ -150,7 +151,11 @@ class Installer(private val ctx: Context) {
                 val d = q.getOrNull(1)?.toLongOrNull() ?: 0; val t = q.getOrNull(2)?.toLongOrNull() ?: 1
                 val pct = (d * 100 / t.coerceAtLeast(1)).toInt().coerceIn(0, 99)
                 if (pct != lastPct) { lastPct = pct; InstallState.update(percent = pct) }
-            } else if (l.startsWith("@@E") || l.startsWith("@@D") || l.contains("rror")) { InstallState.log("[simcab] $l"); keep(l) }
+            } else if (l.startsWith("@@E") || l.startsWith("@@D") || l.startsWith("@@L") || l.contains("rror")) {
+                if (l.startsWith("@@E")) errCount++
+                if (errCount <= 15 || l.startsWith("@@D")) InstallState.log("[simcab] $l")
+                keep(l)
+            }
         }
         if (cancelled) throw InterruptedException()
         require(c2 == 0) { "Помилка розпаковки Smart Install Maker (код $c2). Дивіться журнал." }
