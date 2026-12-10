@@ -75,11 +75,21 @@ class MainActivity : AppCompatActivity() {
     private var jobsPwds = listOf<String>()
     private var destParent: String? = null
 
+    private val prefs by lazy { getSharedPreferences("paths", MODE_PRIVATE) }
+
+    /** Початкова папка вибирача: остання обрана (окремо для інсталятора й для призначення). */
+    private fun treeStart(path: String?): Uri? {
+        if (path.isNullOrEmpty()) return null
+        val m = Regex("""^/storage/(emulated/0|[^/]+)/?(.*)$""").find(path) ?: return null
+        val vol = if (m.groupValues[1] == "emulated/0") "primary" else m.groupValues[1]
+        return Uri.parse("content://com.android.externalstorage.documents/document/" + Uri.encode("$vol:${m.groupValues[2]}"))
+    }
+
     private val pickSrc = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) PathUtil.treeUriToPath(uri)?.let { analyzeSource(File(it)) } ?: toast("Не вдалося визначити шлях")
+        if (uri != null) PathUtil.treeUriToPath(uri)?.let { prefs.edit().putString("src", it).apply(); analyzeSource(File(it)) } ?: toast("Не вдалося визначити шлях")
     }
     private val pickDest = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) PathUtil.treeUriToPath(uri)?.let { destParent = it; refresh() } ?: toast("Не вдалося визначити шлях")
+        if (uri != null) PathUtil.treeUriToPath(uri)?.let { destParent = it; prefs.edit().putString("dest", it).apply(); refresh() } ?: toast("Не вдалося визначити шлях")
     }
     private val pickIso = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
@@ -151,17 +161,20 @@ class MainActivity : AppCompatActivity() {
             })
         }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
 
+        destParent = prefs.getString("dest", null)?.takeIf { File(it).isDirectory }
+
         // 1. джерело
         val c1 = card("1", "Інсталятор", root)
-        c1.addView(hint("Папка, де лежить Setup.exe або start.exe"))
-        c1.addView(button("Обрати папку інсталятора", true) { ensureAccessThen { pickSrc.launch(null) } })
+        c1.addView(hint("Звідки: папка, де лежить Setup.exe (або образ ISO). Нічого не змінюється й не записується туди."))
+        c1.addView(button("Обрати папку інсталятора", true) { ensureAccessThen { pickSrc.launch(treeStart(prefs.getString("src", null))) } })
         c1.addView(button("Або: обрати образ(и) ISO (можна кілька дисків)") { ensureAccessThen { pickIso.launch(arrayOf("*/*")) } })
         srcInfo = TextView(this).apply { text = "Не обрано"; textSize = 13f; setTextColor(C_TEXT2); setPadding(0, dp(6), 0, 0) }
         c1.addView(srcInfo)
 
         // 2. призначення
         val c2 = card("2", "Куди встановити", root)
-        c2.addView(button("Обрати папку призначення", true) { ensureAccessThen { pickDest.launch(null) } })
+        c2.addView(hint("Куди: окрема папка для гри. Обирається незалежно від інсталятора й запам'ятовується."))
+        c2.addView(button("Обрати папку призначення", true) { ensureAccessThen { pickDest.launch(treeStart(prefs.getString("dest", null) ?: prefs.getString("src", null)?.substringBeforeLast("/"))) } })
         destInfo = TextView(this).apply { text = "Не обрано"; textSize = 13f; setTextColor(C_TEXT2); setPadding(0, dp(6), 0, dp(6)) }
         c2.addView(destInfo)
         c2.addView(hint("Назва папки гри"))
