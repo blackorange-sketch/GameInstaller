@@ -74,6 +74,8 @@ class MainActivity : AppCompatActivity() {
     private var jobsPaths = listOf<String>()
     private var jobsPwds = listOf<String>()
     private var destParent: String? = null
+    private var needBytes = 0L
+    private var needExact = false
 
     private val prefs by lazy { getSharedPreferences("paths", MODE_PRIVATE) }
 
@@ -86,15 +88,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val pickSrc = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) PathUtil.treeUriToPath(uri)?.let { prefs.edit().putString("src", it).apply(); analyzeSource(File(it)) } ?: toast("Не вдалося визначити шлях")
+        if (uri != null) PathUtil.treeUriToPath(uri)?.let { prefs.edit().putString("src", it).apply(); analyzeSource(File(it)) } ?: toast(L.t("Не вдалося визначити шлях"))
     }
     private val pickDest = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) PathUtil.treeUriToPath(uri)?.let { destParent = it; prefs.edit().putString("dest", it).apply(); refresh() } ?: toast("Не вдалося визначити шлях")
+        if (uri != null) PathUtil.treeUriToPath(uri)?.let { destParent = it; prefs.edit().putString("dest", it).apply(); refresh() } ?: toast(L.t("Не вдалося визначити шлях"))
     }
     private val pickIso = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
             val paths = uris.mapNotNull { PathUtil.docUriToPath(it) }
-            if (paths.size != uris.size) toast("Не вдалося визначити шлях до образу. Оберіть файл із пам'яті пристрою (Завантаження, SD)")
+            if (paths.size != uris.size) toast(L.t("Не вдалося визначити шлях до образу. Оберіть файл із пам'яті пристрою (Завантаження, SD)"))
             else analyzeSource(null, paths.map { File(it) })
         }
     }
@@ -102,16 +104,16 @@ class MainActivity : AppCompatActivity() {
         if (uris.isEmpty()) return@registerForActivityResult
         val paths = uris.mapNotNull { PathUtil.docUriToPath(it) }
         val d = currentDest()
-        if (paths.size != uris.size) toast("Не вдалося визначити шлях до образу. Оберіть файл із пам'яті пристрою")
-        else if (d == null) toast("Спочатку оберіть папку призначення й назву папки (крок 2)")
+        if (paths.size != uris.size) toast(L.t("Не вдалося визначити шлях до образу. Оберіть файл із пам'яті пристрою"))
+        else if (d == null) toast(L.t("Спочатку оберіть папку призначення й назву папки (крок 2)"))
         else InstallService.extractIsos(this, paths, d.path)
     }
     private val notifPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     private val listener: (InstallState.Snapshot) -> Unit = { s ->
-        phase.text = s.phase
+        phase.text = L.t(s.phase)
         progress.progress = s.percent
-        overallText.text = if (s.running || s.finished) "Загалом: ${s.percent}%" else ""
+        overallText.text = if (s.running || s.finished) (if (L.en) "Overall: " else "Загалом: ") + "${s.percent}%" else ""
         if (arcViews.size != s.archives.size) {
             arcBox.removeAllViews(); arcViews.clear()
             s.archives.forEach { a ->
@@ -137,8 +139,8 @@ class MainActivity : AppCompatActivity() {
         if (pl == null) { shownPlan = null; choiceDialog?.dismiss(); choiceDialog = null }
         else if (pl !== shownPlan) { shownPlan = pl; showChoice(pl) }
         cancelBtn.visibility = if (s.running) View.VISIBLE else View.GONE
-        if (s.finished) phase.text = "Готово! Файли гри в: ${currentDest()?.path}"
-        if (s.error != null && !s.running) phase.text = "${s.phase}: ${s.error}"
+        if (s.finished) phase.text = (if (L.en) "Done! Game files in: " else "Готово! Файли гри в: ") + currentDest()?.path
+        if (s.error != null && !s.running) phase.text = "${L.t(s.phase)}: ${s.error}"
         refresh()
     }
 
@@ -157,27 +159,27 @@ class MainActivity : AppCompatActivity() {
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0)
                 addView(TextView(this@MainActivity).apply { text = "GameInstaller"; textSize = 22f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD })
-                addView(TextView(this@MainActivity).apply { text = "Розпаковка ігор із інсталяторів без Winlator"; textSize = 13f; setTextColor(C_TEXT2) })
+                addView(TextView(this@MainActivity).apply { text = L.t("Розпаковка ігор із інсталяторів без Winlator"); textSize = 13f; setTextColor(C_TEXT2) })
             })
         }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
 
         destParent = prefs.getString("dest", null)?.takeIf { File(it).isDirectory }
 
         // 1. джерело
-        val c1 = card("1", "Інсталятор", root)
-        c1.addView(hint("Звідки: папка, де лежить Setup.exe (або образ ISO). Нічого не змінюється й не записується туди."))
-        c1.addView(button("Обрати папку інсталятора", true) { ensureAccessThen { pickSrc.launch(treeStart(prefs.getString("src", null))) } })
-        c1.addView(button("Або: обрати образ(и) ISO (можна кілька дисків)") { ensureAccessThen { pickIso.launch(arrayOf("*/*")) } })
-        srcInfo = TextView(this).apply { text = "Не обрано"; textSize = 13f; setTextColor(C_TEXT2); setPadding(0, dp(6), 0, 0) }
+        val c1 = card("1", L.t("Інсталятор"), root)
+        c1.addView(hint(L.t("Звідки: папка, де лежить Setup.exe (або образ ISO). Нічого не змінюється й не записується туди.")))
+        c1.addView(button(L.t("Обрати папку інсталятора"), true) { ensureAccessThen { pickSrc.launch(treeStart(prefs.getString("src", null))) } })
+        c1.addView(button(L.t("Або: обрати образ(и) ISO (можна кілька дисків)")) { ensureAccessThen { pickIso.launch(arrayOf("*/*")) } })
+        srcInfo = TextView(this).apply { text = L.t("Не обрано"); textSize = 13f; setTextColor(C_TEXT2); setPadding(0, dp(6), 0, 0) }
         c1.addView(srcInfo)
 
         // 2. призначення
-        val c2 = card("2", "Куди встановити", root)
-        c2.addView(hint("Куди: окрема папка для гри. Обирається незалежно від інсталятора й запам'ятовується."))
-        c2.addView(button("Обрати папку призначення", true) { ensureAccessThen { pickDest.launch(treeStart(prefs.getString("dest", null) ?: prefs.getString("src", null)?.substringBeforeLast("/"))) } })
-        destInfo = TextView(this).apply { text = "Не обрано"; textSize = 13f; setTextColor(C_TEXT2); setPadding(0, dp(6), 0, dp(6)) }
+        val c2 = card("2", L.t("Куди встановити"), root)
+        c2.addView(hint(L.t("Куди: окрема папка для гри. Обирається незалежно від інсталятора й запам'ятовується.")))
+        c2.addView(button(L.t("Обрати папку призначення"), true) { ensureAccessThen { pickDest.launch(treeStart(prefs.getString("dest", null) ?: prefs.getString("src", null)?.substringBeforeLast("/"))) } })
+        destInfo = TextView(this).apply { text = L.t("Не обрано"); textSize = 13f; setTextColor(C_TEXT2); setPadding(0, dp(6), 0, dp(6)) }
         c2.addView(destInfo)
-        c2.addView(hint("Назва папки гри"))
+        c2.addView(hint(L.t("Назва папки гри")))
         nameEdit = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_TEXT
             setSingleLine()
@@ -192,21 +194,21 @@ class MainActivity : AppCompatActivity() {
         }
         c2.addView(nameEdit)
         directBox = android.widget.CheckBox(this).apply {
-            text = "Ставити прямо в обрану папку (без підпапки) — для патчів і мовних пакетів"
+            text = L.t("Ставити прямо в обрану папку (без підпапки) — для патчів і мовних пакетів")
             textSize = 13f
             setOnCheckedChangeListener { _, _ -> refresh() }
         }
         c2.addView(directBox)
-        c2.addView(button("Розпакувати образи ISO в папку (для запуску в Winlator)") {
-            if (destParent == null || (!directBox.isChecked && nameEdit.text.isBlank())) toast("Спочатку оберіть папку призначення й назву папки (крок 2)")
+        c2.addView(button(L.t("Розпакувати образи ISO в папку (для запуску в Winlator)")) {
+            if (destParent == null || (!directBox.isChecked && nameEdit.text.isBlank())) toast(L.t("Спочатку оберіть папку призначення й назву папки (крок 2)"))
             else ensureAccessThen { pickIsoExtract.launch(arrayOf("*/*")) }
         })
 
         // 3. встановлення
-        val c3 = card("3", "Встановлення", root)
-        installBtn = button("Встановити", true) { startInstall() }.apply { isEnabled = false }
+        val c3 = card("3", L.t("Встановлення"), root)
+        installBtn = button(L.t("Встановити"), true) { startInstall() }.apply { isEnabled = false }
         c3.addView(installBtn)
-        cancelBtn = button("Скасувати") { InstallService.cancel(this) }.apply { visibility = View.GONE }
+        cancelBtn = button(L.t("Скасувати")) { InstallService.cancel(this) }.apply { visibility = View.GONE }
         c3.addView(cancelBtn)
         overallText = TextView(this).apply { textSize = 14f; setTextColor(Color.WHITE); setPadding(0, dp(8), 0, dp(4)) }
         c3.addView(overallText)
@@ -218,7 +220,7 @@ class MainActivity : AppCompatActivity() {
         c3.addView(phase)
 
         // журнал
-        val c4 = card(null, "Журнал", root)
+        val c4 = card(null, L.t("Журнал"), root)
         logView = TextView(this).apply { textSize = 11f; typeface = Typeface.MONOSPACE; setTextColor(Color.parseColor("#C7D0DC")) }
         logView.setTextIsSelectable(true)
         logScroll = ScrollView(this).apply {
@@ -229,10 +231,10 @@ class MainActivity : AppCompatActivity() {
             setOnTouchListener { v, _ -> v.parent.requestDisallowInterceptTouchEvent(true); false }
         }
         c4.addView(logScroll, LinearLayout.LayoutParams(-1, dp(320)))
-        c4.addView(button("Копіювати весь журнал") {
+        c4.addView(button(L.t("Копіювати весь журнал")) {
             val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
             cm.setPrimaryClip(android.content.ClipData.newPlainText("GameInstaller log", logView.text))
-            android.widget.Toast.makeText(this, "Журнал скопійовано", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(this, L.t("Журнал скопійовано"), android.widget.Toast.LENGTH_SHORT).show()
         })
 
         setContentView(ScrollView(this).apply { isFillViewport = true; setBackgroundColor(C_BG); addView(root) })
@@ -330,7 +332,7 @@ class MainActivity : AppCompatActivity() {
         }
         fun head(t: String) = box.addView(TextView(this).apply { text = t; textSize = 16f; setPadding(0, pad / 2, 0, 0) })
         if (plan.games.size > 1) {
-            head("Гра")
+            head(L.t("Гра"))
             plan.games.forEach { g ->
                 box.addView(android.widget.CheckBox(this).apply {
                     text = g.title + " (" + PathUtil.human(g.size) + ", папка " + g.dir + ")"
@@ -355,8 +357,8 @@ class MainActivity : AppCompatActivity() {
             }
             box.addView(grp)
         }
-        if (plan.ifaceLangs.size > 1) radios(if (plan.games.isEmpty()) "Мова тексту гри" else "Мова інтерфейсу", plan.ifaceLangs, iface) { iface = it }
-        if (plan.voiceLangs.size > 1) radios("Мова озвучення", plan.voiceLangs, voice) { voice = it }
+        if (plan.ifaceLangs.size > 1) radios(if (plan.games.isEmpty()) L.t("Мова тексту гри") else L.t("Мова інтерфейсу"), plan.ifaceLangs, iface) { iface = it }
+        if (plan.voiceLangs.size > 1) radios(L.t("Мова озвучення"), plan.voiceLangs, voice) { voice = it }
         box.addView(info)
         box.addView(TextView(this).apply {
             textSize = 12f; setPadding(0, pad / 2, 0, pad / 2)
@@ -364,11 +366,11 @@ class MainActivity : AppCompatActivity() {
             else "Файли інших мов і невибраної гри не розпаковуються. Поруч із грою буде створено set_language.reg для Winlator."
         })
         dlg = android.app.AlertDialog.Builder(this)
-            .setTitle("Що встановити")
+            .setTitle(L.t("Що встановити"))
             .setView(ScrollView(this).apply { addView(box) })
             .setCancelable(false)
-            .setPositiveButton("Продовжити") { _, _ -> InstallState.submitChoice(Catalog.Choice(sel.toSet(), iface, voice)) }
-            .setNegativeButton("Скасувати") { _, _ -> InstallService.cancel(this) }
+            .setPositiveButton(L.t("Продовжити")) { _, _ -> InstallState.submitChoice(Catalog.Choice(sel.toSet(), iface, voice)) }
+            .setNegativeButton(L.t("Скасувати")) { _, _ -> InstallService.cancel(this) }
             .show()
         choiceDialog = dlg
         refreshInfo()
@@ -379,7 +381,7 @@ class MainActivity : AppCompatActivity() {
     /** Для прямого доступу до файлів (unarc працює зі шляхами) потрібен «Доступ до всіх файлів». */
     private fun ensureAccessThen(action: () -> Unit) {
         if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
-            toast("Увімкніть «Доступ до всіх файлів» для GameInstaller і поверніться")
+            toast(L.t("Увімкніть «Доступ до всіх файлів» для GameInstaller і поверніться"))
             startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
         } else action()
     }
@@ -391,10 +393,25 @@ class MainActivity : AppCompatActivity() {
         return File(p, n)
     }
 
+    /** Вільне місце на найближчій наявній батьківській теці. */
+    private fun freeBytes(d: File?): Long {
+        var f = d
+        while (f != null && !f.exists()) f = f.parentFile
+        return try { if (f == null) -1L else android.os.StatFs(f.path).availableBytes } catch (_: Throwable) { -1L }
+    }
+
     private fun refresh() {
         val d = currentDest()
-        destInfo.text = if (destParent == null) "Не обрано" else "Буде встановлено в: ${d?.path}"
-        installBtn.isEnabled = scan != null && (jobsPaths.isNotEmpty() || innoFileCount > 0) && d != null &&
+        val free = if (destParent != null) freeBytes(d) else -1L
+        val short = needBytes > 0 && free >= 0 && needBytes > free
+        destInfo.text = if (destParent == null) L.t("Не обрано") else {
+            (if (L.en) "Will be installed to: " else "Буде встановлено в: ") + d?.path +
+                (if (free >= 0) (if (L.en) "\nFree: " else "\nВільно: ") + PathUtil.human(free) else "") +
+                (if (needBytes > 0) (if (L.en) " · needed: " else " · потрібно: ") + (if (needExact) "" else "≥ ") + PathUtil.human(needBytes) else "") +
+                (if (short) (if (L.en) "\n⚠ Not enough free space" else "\n⚠ Недостатньо вільного місця") else "")
+        }
+        destInfo.setTextColor(if (short) Color.parseColor("#FF6B6B") else C_TEXT2)
+        installBtn.isEnabled = scan != null && (jobsPaths.isNotEmpty() || innoFileCount > 0) && d != null && !short &&
             (directBox.isChecked || nameEdit.text.isNotBlank()) && !InstallState.snap.running
     }
 
@@ -402,6 +419,7 @@ class MainActivity : AppCompatActivity() {
         val title: String, val msg: String, val info: ScriptScan.Info, val paths: List<String>,
         val pwds: List<String>, val setupRel: String, val innoCount: Int,
         val isos: List<File> = emptyList(), val inner: String = "", val srcRoot: File? = null, val direct: Boolean = false,
+        val need: Long = 0, val needExact: Boolean = false,
     )
 
     /** null якщо це інсталятор Inno, інакше причина відмови з підказкою про тип інсталятора. */
@@ -428,7 +446,7 @@ class MainActivity : AppCompatActivity() {
             val title = File(setupRel).nameWithoutExtension.ifBlank { "SIM" }
             val msg = "Smart Install Maker: ${File(setupRel).name}\nТомів: ${sim.volumes.size} (" + sim.volumes.joinToString { it.name } + "), разом ${PathUtil.human(sim.total)}\nФайлів у таблиці: ${sim.paths.count { it.isNotEmpty() }}"
             return Analysis(title, msg, ScriptScan.Info("", "", "", emptyList(), emptyList(), emptyList(), emptyList()), emptyList(), emptyList(),
-                setupRel, sim.paths.size, isoFiles, inner, srcRoot, direct = false)
+                setupRel, sim.paths.size, isoFiles, inner, srcRoot, direct = false, need = sim.contentLen, needExact = false)
         }
         val h = InnoHeader.load(fs.readHead(setupRel, dev.gameinstaller.install.HEAD_MAX))
         Trace.t("заголовок Inno прочитано: ${h.header.size} байт")
@@ -463,7 +481,8 @@ class MainActivity : AppCompatActivity() {
                 append("Примітка: скрипт згадує srep/precomp; дрібні додаткові архіви з ними пропускаються.")
         }
         return Analysis(setup?.title.orEmpty(), msg, info, info.archives.map { it.file }, info.archives.map { it.password },
-            setupRel, inno.size + ext.size, isoFiles, inner, srcRoot, direct = setup?.isPack() == true)
+            setupRel, inno.size + ext.size, isoFiles, inner, srcRoot, direct = setup?.isPack() == true,
+            need = inno.sumOf { it.second.size } + info.archives.sumOf { fs.size(it.file) }, needExact = info.archives.isEmpty())
     }
 
     /** Кандидат: де лежить інсталятор. [fs] кореня + шлях усередині. */
@@ -510,7 +529,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun analyzeSource(dir: File?, isoFiles: List<File> = emptyList()) {
-        srcInfo.text = "Аналізую…"
+        srcInfo.text = L.t("Аналізую…")
         Trace.reset(); Trace.t("початок аналізу ${dir?.path ?: isoFiles.joinToString { it.name }}")
         thread {
             val cands = try {
@@ -523,16 +542,16 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 if (cands.size == 1) applyCand(cands[0], dir, isoFiles)
                 else android.app.AlertDialog.Builder(this)
-                    .setTitle("Знайдено кілька інсталяторів")
+                    .setTitle(L.t("Знайдено кілька інсталяторів"))
                     .setItems(cands.map { it.label }.toTypedArray()) { _, i -> applyCand(cands[i], dir, isoFiles) }
-                    .setOnCancelListener { srcInfo.text = "Не обрано" }
+                    .setOnCancelListener { srcInfo.text = L.t("Не обрано") }
                     .show()
             }
         }
     }
 
     private fun applyCand(c: Cand, dir: File?, isoFiles: List<File>) {
-        srcInfo.text = "Аналізую…"
+        srcInfo.text = L.t("Аналізую…")
         thread {
             val r = try { analyzeFs(c.fs, c.rel, isoFiles, c.inner, c.srcRoot).also { Trace.t("ЗАВЕРШЕНО") } } catch (e: Throwable) {
                 Trace.t("ЗАВЕРШЕНО (помилка)")
@@ -541,7 +560,7 @@ class MainActivity : AppCompatActivity() {
             }
             runOnUiThread {
                 srcInfo.text = r.msg
-                scan = r.info; srcDir = r.srcRoot ?: dir; setupRel = r.setupRel; isoList = r.isos; isoInner = r.inner; jobsPaths = r.paths; jobsPwds = r.pwds; innoFileCount = r.innoCount
+                scan = r.info; srcDir = r.srcRoot ?: dir; setupRel = r.setupRel; isoList = r.isos; isoInner = r.inner; jobsPaths = r.paths; jobsPwds = r.pwds; innoFileCount = r.innoCount; needBytes = r.need; needExact = r.needExact
                 if (r.direct) directBox.isChecked = true
                 if (nameEdit.text.isBlank()) nameEdit.setText(PathUtil.sanitizeDirName(r.title.ifBlank { r.info.defaultDirName }))
                 refresh()
@@ -551,7 +570,26 @@ class MainActivity : AppCompatActivity() {
 
     private fun startInstall() {
         val d = currentDest() ?: return
-        InstallService.start(this, jobsPaths, jobsPwds, d.path, setupRel, srcDir?.path,
+        val src = srcDir?.canonicalPath
+        val dc = try { d.canonicalPath } catch (_: Throwable) { d.path }
+        val roots = Regex("""^/storage/(emulated/0|[^/]+)/?$""")
+        when {
+            roots.matches(dc) -> { toast(if (L.en) "Do not install into the storage root: pick or create a game folder" else "Не встановлюйте в корінь сховища: оберіть або створіть папку гри"); return }
+            src != null && (dc == src || src.startsWith("$dc/")) -> {
+                toast(if (L.en) "The destination must not be the installer folder or contain it" else "Папка призначення не може бути папкою інсталятора або містити її"); return
+            }
+            dc.contains("/Android/data") || dc.contains("/Android/obb") -> { toast(if (L.en) "Android/data and Android/obb are not accessible. Choose another folder" else "Android/data й Android/obb недоступні. Оберіть іншу папку"); return }
+        }
+        fun go() = InstallService.start(this, jobsPaths, jobsPwds, d.path, setupRel, srcDir?.path,
             isoList.map { it.path }.ifEmpty { null }, isoInner)
+        if (d.isDirectory && (d.list()?.isNotEmpty() == true)) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle(if (L.en) "Folder is not empty" else "Папка не порожня")
+                .setMessage(if (L.en) "Existing files with the same size are skipped (this also resumes an interrupted install); others are overwritten. Continue?"
+                    else "Наявні файли з однаковим розміром пропускаються (так можна продовжити перерване встановлення), решта перезаписується. Продовжити?")
+                .setPositiveButton(L.t("Продовжити")) { _, _ -> go() }
+                .setNegativeButton(L.t("Скасувати"), null)
+                .show()
+        } else go()
     }
 }

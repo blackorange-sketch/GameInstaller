@@ -172,8 +172,13 @@ object InnoExtractor {
                     if (prev != null) { prev.copyTo(out, overwrite = true); count.incrementAndGet(); continue }
                     if (e.foffset > pos) { skipFully(stream, e.foffset - pos); pos = e.foffset }
                     require(e.foffset == pos) { "Порядок файлів у чанку порушено" }
+                    if (out.isFile && out.length() == e.size) {
+                        // уже розпаковано раніше (відновлення після збою): дані пропускаємо без запису
+                        skipFully(stream, e.size); pos += e.size; onBytes(e.size); written[e.foffset] = out; count.incrementAndGet(); continue
+                    }
                     val sha = MessageDigest.getInstance("SHA-1")
-                    out.outputStream().buffered(1 shl 16).use { os ->
+                    val part = File(out.path + ".part")
+                    part.outputStream().buffered(1 shl 16).use { os ->
                         if (e.callFilter) {
                             val f = Exe5309(Limited(stream, e.size))
                             val buf = ByteArray(0x10000)
@@ -190,7 +195,9 @@ object InnoExtractor {
                     }
                     pos += e.size
                     onBytes(e.size)
-                    require(sha.digest().contentEquals(e.sha1)) { "Не збігається SHA-1: $rel" }
+                    require(sha.digest().contentEquals(e.sha1)) { part.delete(); "Не збігається SHA-1: $rel" }
+                    if (out.exists()) out.delete()
+                    require(part.renameTo(out)) { "Не вдалося перейменувати ${part.name}" }
                     written[e.foffset] = out
                     count.incrementAndGet()
                     log(rel)

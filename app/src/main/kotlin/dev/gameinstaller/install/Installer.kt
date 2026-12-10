@@ -108,6 +108,26 @@ class Installer(private val ctx: Context) {
         return if (timedOut.get()) -2 else code
     }
 
+    @Volatile private var startMs = 0L
+
+    /** Підсумок: скільки файлів і байтів, час, який exe запускати; потім позначає встановлення завершеним. */
+    private fun finishOk(destDir: File) {
+        try {
+            var files = 0L; var bytes = 0L
+            val exes = ArrayList<String>()
+            destDir.walkTopDown().maxDepth(6).filter { it.isFile }.forEach { f ->
+                files++; bytes += f.length()
+                val rel = f.relativeTo(destDir).path
+                if (f.name.endsWith(".exe", true) && rel.count { it == '/' } <= 2 && !f.name.startsWith("unins", true)) exes.add(rel)
+            }
+            val sec = (System.currentTimeMillis() - startMs) / 1000
+            InstallState.log("ПІДСУМОК: ${files} файлів, ${PathUtil.human(bytes)}, за ${sec / 60} хв ${sec % 60} с")
+            if (exes.isNotEmpty()) InstallState.log("Запускні файли: " + exes.sorted().take(6).joinToString(", ") + " — у Winlator обирайте один із них")
+            InstallState.log("Папка гри: ${destDir.path}")
+        } catch (_: Throwable) { }
+        InstallState.update(running = false, phase = "Готово", percent = 100, finished = true)
+    }
+
     private fun installSim(sim: dev.gameinstaller.sim.SimArchive, destDir: File, tmpD: File) {
         val bin = File(ctx.applicationInfo.nativeLibraryDir, "libsimcab.so")
         require(bin.exists()) { "У збірці немає libsimcab.so. Зберіть APK через CI." }
@@ -128,10 +148,17 @@ class Installer(private val ctx: Context) {
         }
         InstallState.update(phase = "Читаю каталог Smart Install Maker…")
         var count = 0; var bytes = 0L
+        val sizes = HashMap<String, Long>()
         val tail = ArrayDeque<String>()
         fun keep(l: String) { tail.addLast(l); if (tail.size > 12) tail.removeFirst() }
         val c1 = exec("-l") { l ->
-            if (l.startsWith("@@F ")) { count++; bytes += l.split(' ').getOrNull(1)?.toLongOrNull() ?: 0 } else keep(l)
+            if (l.startsWith("@@F ")) {
+                count++
+                val q = l.split(' ', limit = 3)
+                val sz = q.getOrNull(1)?.toLongOrNull() ?: 0
+                bytes += sz
+                q.getOrNull(2)?.let { sizes[it] = sz }
+            } else keep(l)
             if (l.startsWith("@@M") || l.startsWith("@@H")) InstallState.log("SIM CAB: ${l.substring(3).trim()}")
         }
         if (cancelled) throw InterruptedException()
@@ -145,6 +172,7 @@ class Installer(private val ctx: Context) {
         var lastPct = -1
         var errCount = 0
         val c2 = exec("-x") { l ->
+            if (l.startsWith("@@S ") && l.length > 4 && l.substring(4).trim() != "0") InstallState.log("Пропущено вже розпакованих файлів: ${l.substring(4).trim()}")
             if (l.startsWith("@@T ")) InstallState.log("SIM: до розпаковки ${l.substring(4)} (байт, файлів)")
             if (l.startsWith("@@P ")) {
                 val q = l.split(' ', limit = 4)
@@ -159,6 +187,18 @@ class Installer(private val ctx: Context) {
         }
         if (cancelled) throw InterruptedException()
         require(c2 == 0) { "Помилка розпаковки Smart Install Maker (код $c2). Дивіться журнал." }
+        // перевірка: кожен іменований файл існує й має розмір із таблиці CAB
+        InstallState.update(phase = "Перевіряю файли…")
+        var bad = 0; var checked = 0
+        for ((name, sz) in sizes) {
+            val idx = name.toIntOrNull() ?: continue
+            val rel = sim.paths.getOrNull(idx)?.takeIf { it.isNotEmpty() } ?: continue
+            checked++
+            val f = File(destDir, rel)
+            if (!f.isFile || f.length() != sz) { bad++; if (bad <= 10) InstallState.log("ПЕРЕВІРКА: не збігається $rel (очікувано $sz)") }
+        }
+        InstallState.log("Перевірка розмірів: $checked файлів, розбіжностей $bad")
+        require(bad == 0) { "Після розпаковки $bad файлів мають неправильний розмір. Спробуйте встановити ще раз (готові файли будуть пропущені)." }
         if (File(destDir, "_unmapped").isDirectory) InstallState.log("Файли без імені в таблиці лежать у _unmapped")
         File(destDir, "_other").takeIf { it.isDirectory }?.let { InstallState.log("Службові/системні файли інсталятора (не гра): _other") }
     }
@@ -170,6 +210,7 @@ class Installer(private val ctx: Context) {
     fun install(jobsIn: List<ArchiveJob>, destDir: File, setupRel: String?, fs: SourceFs) {
         var stage: File? = null
         InstallState.reset()
+        startMs = System.currentTimeMillis()
         InstallState.update(running = true, phase = "Підготовка…", percent = 0)
         try {
             destDir.mkdirs()
@@ -209,7 +250,7 @@ class Installer(private val ctx: Context) {
                 if (sim != null) {
                     installSim(sim, destDir, tmpD)
                     if (cancelled) throw InterruptedException()
-                    InstallState.update(running = false, phase = "Готово", percent = 100, finished = true)
+                    finishOk(destDir)
                     return
                 }
             }
@@ -273,7 +314,7 @@ class Installer(private val ctx: Context) {
             // архіви: потрібні локальні файли (з образів копіюємо в тимчасову папку)
             var jobs = jobsIn.map { ArchiveJob(local(it.path).path, it.password) }
             if (jobs.isEmpty()) {
-                InstallState.update(running = false, phase = "Готово", percent = 100, finished = true)
+                finishOk(destDir)
                 return
             }
 
@@ -422,7 +463,7 @@ class Installer(private val ctx: Context) {
                     InstallState.log("Файл мови для Winlator: ${File(destDir, "set_language.reg").path} (імпортуйте через regedit)")
                 }
             } catch (e: Exception) { InstallState.log("ПОПЕРЕДЖЕННЯ: set_language.reg: ${e.message}") }
-            InstallState.update(running = false, phase = "Готово", percent = 100, finished = true)
+            finishOk(destDir)
         } catch (e: InterruptedException) {
             InstallState.update(running = false, phase = "Скасовано", error = "Скасовано користувачем")
         } catch (e: Throwable) {

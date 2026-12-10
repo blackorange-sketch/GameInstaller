@@ -188,7 +188,7 @@ int main(int argc, char **argv) {
     long dmax = (nmap > 0 ? nmap : 0) + 4000000L;
     unsigned char *seen = calloc(dmax / 8 + 1, 1);
     long long total = 0, done = 0, nfiles = 0;
-    int errors = 0;
+    int errors = 0; long long skipped = 0;
 
     #define MARK(idx) (seen[(idx) >> 3] |= 1 << ((idx) & 7))
     #define SEEN(idx) (seen[(idx) >> 3] & (1 << ((idx) & 7)))
@@ -241,7 +241,16 @@ int main(int argc, char **argv) {
                 }
                 char out[4600]; snprintf(out, sizeof out, "%s/%s", outdir, rel);
                 mkdirs(out);
-                int err = cabd->extract(cabd, f, out);
+                struct stat st0;
+                int err = MSPACK_ERR_OK;
+                if (stat(out, &st0) == 0 && (unsigned long long)st0.st_size == (unsigned long long)f->length) {
+                    skipped++; /* уже розпаковано раніше (відновлення після збою) */
+                } else {
+                    char part[4700]; snprintf(part, sizeof part, "%s.part", out);
+                    err = cabd->extract(cabd, f, part);
+                    if (err == MSPACK_ERR_OK) { if (rename(part, out) != 0) err = MSPACK_ERR_WRITE; }
+                    else remove(part);
+                }
                 if (err != MSPACK_ERR_OK) { printf("@@E extract %d chunk %d %s\n", err, k, rel); errors++; }
                 done += f->length;
                 printf("@@P %lld %lld %s\n", done, total, rel);
@@ -252,6 +261,7 @@ int main(int argc, char **argv) {
         }
     }
     mspack_destroy_cab_decompressor(cabd);
+    printf("@@S %lld\n", skipped);
     printf("@@D %d\n", errors);
     return errors ? 6 : 0;
 }
