@@ -1,12 +1,10 @@
 # third_party
 
-Сюди додаються сабмодулі (на ПК, де є мережа):
+Native tools that CI cross-compiles for arm64 and packages into `app/src/main/jniLibs/arm64-v8a/`:
 
-    git submodule add https://github.com/dscharrer/innoextract third_party/innoextract
-    # unarc: розпаковувач FreeArc (лише розпаковка), із вихідників FreeArc 0.67 / форків на GitHub
+- `unarc/` – FreeArc unpacker (`libunarc.so`)
+- `srep/` – optional `srep` decompressor (`libsrep.so`)
+- `lzma/` – LZMA/LZMA2 decoder wrapper (`libgilzma.so`)
+- `simcab/` – Smart Install Maker CAB extractor on top of libmspack (`libsimcab.so`)
 
-Потім підключити їх у `app/src/main/cpp/CMakeLists.txt` і зробити JNI-обгортки:
-- `listArchive(path, password)` повертає методи блоків (аналог `unarc v`);
-- `extract(path, password, destDir, progressCb)`.
-
-Перевірте ліцензії: innoextract (zlib), FreeArc/unarc (GPL), precomp (GPL), srep (див. його умови).
+See `../THIRD_PARTY.md` for licenses.

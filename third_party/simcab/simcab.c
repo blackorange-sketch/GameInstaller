@@ -1,3 +1,4 @@
+/* Copyright (C) GameInstaller contributors. SPDX-License-Identifier: GPL-3.0-or-later */
 /* simcab: розпаковка CAB-вмісту інсталяторів Smart Install Maker.
  * Вміст SIM — один CAB без сигнатури «MSCF», що лежить у віртуальному файлі з кількох томів (Setup.exe + packN.pak).
  * Використання:
