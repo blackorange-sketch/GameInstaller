@@ -159,7 +159,8 @@ object Sim {
             diag.append("шматків $nch×$chunk + $rest = $want; вміст у томах $contentLen\n")
             if (want != contentLen) return null
         } else if (files.size > 1) return null
-        return SimArchive(files, all.total, cOff, contentLen, raw, paths, if (chunked) chunk else 0, if (chunked) nch else 0, if (chunked) rest else 0)
+        return SimArchive(volumes = files, total = all.total, contentOffset = cOff, contentLen = contentLen, rawMode = raw,
+            paths = paths, chunk = if (chunked) chunk else 0L, chunks = if (chunked) nch else 0, rest = if (chunked) rest else 0L)
     }
 
     fun normPath(s: String): String {
