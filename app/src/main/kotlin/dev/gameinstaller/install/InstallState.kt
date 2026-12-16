@@ -26,13 +26,15 @@ object InstallState {
     private val listeners = CopyOnWriteArrayList<(Snapshot) -> Unit>()
     private val main = Handler(Looper.getMainLooper())
     private val logLines = ArrayDeque<String>()
+    private var logCache = ""
+    private var logDirty = true
 
     fun addListener(l: (Snapshot) -> Unit) { listeners.add(l); l(snap) }
     fun removeListener(l: (Snapshot) -> Unit) { listeners.remove(l) }
 
     @Synchronized
     fun log(line: String) {
-        logLines.addLast(line)
+        logLines.addLast(line); logDirty = true
         while (logLines.size > 2000) logLines.removeFirst()
     }
 
@@ -42,7 +44,8 @@ object InstallState {
         finished: Boolean = snap.finished, error: String? = snap.error,
         archives: List<Arc> = snap.archives, plan: Catalog.Plan? = snap.plan,
     ) {
-        snap = Snapshot(running, phase, percent, logLines.joinToString("\n"), finished, error, archives, plan)
+        if (logDirty) { logCache = logLines.joinToString("\n"); logDirty = false }   // журнал склеюємо лише коли він змінився
+        snap = Snapshot(running, phase, percent, logCache, finished, error, archives, plan)
         val s = snap
         main.post { listeners.forEach { it(s) } }
     }
@@ -79,5 +82,5 @@ object InstallState {
     fun submitChoice(c: Catalog.Choice) { choiceFuture?.complete(c) }
 
     @Synchronized
-    fun reset() { logLines.clear(); choiceFuture = null; snap = Snapshot() }
+    fun reset() { logLines.clear(); logDirty = true; choiceFuture = null; snap = Snapshot() }
 }

@@ -74,6 +74,12 @@ class MainActivity : AppCompatActivity() {
     private var jobsPaths = listOf<String>()
     private var jobsPwds = listOf<String>()
     private var destParent: String? = null
+    private val badges = HashMap<String, TextView>()
+    private lateinit var advBox: LinearLayout
+    private lateinit var advToggle: TextView
+    private lateinit var logToggle: Button
+    private var etaStart = 0L
+    private var etaLastPct = 0
     private var needBytes = 0L
     private var needExact = false
 
@@ -113,7 +119,14 @@ class MainActivity : AppCompatActivity() {
     private val listener: (InstallState.Snapshot) -> Unit = { s ->
         phase.text = L.t(s.phase)
         progress.progress = s.percent
-        overallText.text = if (s.running || s.finished) (if (L.en) "Overall: " else "Загалом: ") + "${s.percent}%" else ""
+        if (s.running) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val now = System.currentTimeMillis()
+        if (!s.running || etaStart == 0L || s.percent < etaLastPct - 10) { etaStart = if (s.running) now else 0L }
+        etaLastPct = s.percent
+        val eta = if (s.running && s.percent in 2..99 && now - etaStart > 15000)
+            " · " + (if (L.en) "≈ " else "≈ ") + fmtEta((now - etaStart) * (100 - s.percent) / s.percent) + (if (L.en) " left" else " залишилось") else ""
+        overallText.text = if (s.running || s.finished) (if (L.en) "Overall: " else "Загалом: ") + "${s.percent}%" + eta else ""
         if (arcViews.size != s.archives.size) {
             arcBox.removeAllViews(); arcViews.clear()
             s.archives.forEach { a ->
@@ -140,7 +153,10 @@ class MainActivity : AppCompatActivity() {
         else if (pl !== shownPlan) { shownPlan = pl; showChoice(pl) }
         cancelBtn.visibility = if (s.running) View.VISIBLE else View.GONE
         if (s.finished) phase.text = (if (L.en) "Done! Game files in: " else "Готово! Файли гри в: ") + currentDest()?.path
-        if (s.error != null && !s.running) phase.text = "${L.t(s.phase)}: ${s.error}"
+        if (s.error != null && !s.running) {
+            phase.text = "${L.t(s.phase)}: ${s.error}"
+            if (logScroll.visibility != View.VISIBLE) { logScroll.visibility = View.VISIBLE; logToggle.text = L.t("Сховати журнал") }
+        }
         refresh()
     }
 
@@ -193,22 +209,34 @@ class MainActivity : AppCompatActivity() {
             })
         }
         c2.addView(nameEdit)
+        advToggle = TextView(this).apply {
+            text = L.t("Додатково") + " ▸"; textSize = 14f; setTextColor(C_ACCENT); setPadding(0, dp(12), 0, dp(4))
+            setOnClickListener { setAdvanced(advBox.visibility != View.VISIBLE) }
+        }
+        c2.addView(advToggle)
+        advBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         directBox = android.widget.CheckBox(this).apply {
             text = L.t("Ставити прямо в обрану папку (без підпапки) — для патчів і мовних пакетів")
             textSize = 13f
             setOnCheckedChangeListener { _, _ -> refresh() }
         }
-        c2.addView(directBox)
-        c2.addView(button(L.t("Розпакувати образи ISO в папку (для запуску в Winlator)")) {
+        advBox.addView(directBox)
+        advBox.addView(button(L.t("Розпакувати образи ISO в папку (для запуску в Winlator)")) {
             if (destParent == null || (!directBox.isChecked && nameEdit.text.isBlank())) toast(L.t("Спочатку оберіть папку призначення й назву папки (крок 2)"))
             else ensureAccessThen { pickIsoExtract.launch(arrayOf("*/*")) }
         })
+        c2.addView(advBox)
 
         // 3. встановлення
         val c3 = card("3", L.t("Встановлення"), root)
         installBtn = button(L.t("Встановити"), true) { startInstall() }.apply { isEnabled = false }
         c3.addView(installBtn)
-        cancelBtn = button(L.t("Скасувати")) { InstallService.cancel(this) }.apply { visibility = View.GONE }
+        cancelBtn = button(L.t("Скасувати")) {
+            android.app.AlertDialog.Builder(this)
+                .setMessage(if (L.en) "Cancel the installation? Finished files are kept and skipped next time." else "Скасувати встановлення? Готові файли залишаться й будуть пропущені наступного разу.")
+                .setPositiveButton(L.t("Так")) { _, _ -> InstallService.cancel(this) }
+                .setNegativeButton(L.t("Ні"), null).show()
+        }.apply { visibility = View.GONE }
         c3.addView(cancelBtn)
         overallText = TextView(this).apply { textSize = 14f; setTextColor(Color.WHITE); setPadding(0, dp(8), 0, dp(4)) }
         c3.addView(overallText)
@@ -230,7 +258,14 @@ class MainActivity : AppCompatActivity() {
             // журнал лежить у зовнішньому ScrollView: без цього він не прокручується пальцем
             setOnTouchListener { v, _ -> v.parent.requestDisallowInterceptTouchEvent(true); false }
         }
-        c4.addView(logScroll, LinearLayout.LayoutParams(-1, dp(320)))
+        logScroll.visibility = View.GONE
+        logToggle = button(L.t("Показати журнал")) {
+            val show = logScroll.visibility != View.VISIBLE
+            logScroll.visibility = if (show) View.VISIBLE else View.GONE
+            logToggle.text = L.t(if (show) "Сховати журнал" else "Показати журнал")
+        }
+        c4.addView(logToggle)
+        c4.addView(logScroll, LinearLayout.LayoutParams(-1, dp(320)).apply { topMargin = dp(8) })
         c4.addView(button(L.t("Копіювати весь журнал")) {
             val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
             cm.setPrimaryClip(android.content.ClipData.newPlainText("GameInstaller log", logView.text))
@@ -297,6 +332,7 @@ class MainActivity : AppCompatActivity() {
             if (step != null) addView(TextView(this@MainActivity).apply {
                 text = step; gravity = Gravity.CENTER; textSize = 13f; typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.parseColor("#1A1405")); background = rounded(C_ACCENT, 100)
+                badges[step] = this
             }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { rightMargin = dp(10) })
             addView(TextView(this@MainActivity).apply { text = title; textSize = 17f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE) })
         }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
@@ -413,6 +449,22 @@ class MainActivity : AppCompatActivity() {
         return folder ?: isos.firstOrNull()?.nameWithoutExtension?.takeIf { ok(it) } ?: "Game"
     }
 
+    private fun setAdvanced(open: Boolean) {
+        advBox.visibility = if (open) View.VISIBLE else View.GONE
+        advToggle.text = L.t("Додатково") + if (open) " ▾" else " ▸"
+    }
+
+    private fun fmtEta(ms: Long): String {
+        val m = (ms / 60000).toInt()
+        return if (m >= 60) "${m / 60} ${if (L.en) "h" else "год"} ${m % 60} ${if (L.en) "min" else "хв"}" else if (m >= 1) "$m ${if (L.en) "min" else "хв"}" else (if (L.en) "< 1 min" else "< 1 хв")
+    }
+
+    private fun setStep(n: String, done: Boolean) {
+        val b = badges[n] ?: return
+        b.text = if (done) "✓" else n
+        b.background = rounded(if (done) Color.parseColor("#3DDC84") else C_ACCENT, 100)
+    }
+
     private fun refresh() {
         val d = currentDest()
         val free = if (destParent != null) freeBytes(d) else -1L
@@ -424,6 +476,11 @@ class MainActivity : AppCompatActivity() {
                 (if (short) (if (L.en) "\n⚠ Not enough free space" else "\n⚠ Недостатньо вільного місця") else "")
         }
         destInfo.setTextColor(if (short) Color.parseColor("#FF6B6B") else C_TEXT2)
+        val hasSrc = scan != null && (jobsPaths.isNotEmpty() || innoFileCount > 0)
+        val hasDst = d != null && (directBox.isChecked || nameEdit.text.isNotBlank())
+        setStep("1", hasSrc); setStep("2", hasDst); setStep("3", InstallState.snap.finished)
+        val running = InstallState.snap.running
+        installBtn.text = L.t("Встановити") + if (hasSrc && needBytes > 0 && !running) " (" + (if (needExact) "" else "≥ ") + PathUtil.human(needBytes) + ")" else ""
         installBtn.isEnabled = scan != null && (jobsPaths.isNotEmpty() || innoFileCount > 0) && d != null && !short &&
             (directBox.isChecked || nameEdit.text.isNotBlank()) && !InstallState.snap.running
     }
@@ -574,7 +631,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 srcInfo.text = r.msg
                 scan = r.info; srcDir = r.srcRoot ?: dir; setupRel = r.setupRel; isoList = r.isos; isoInner = r.inner; jobsPaths = r.paths; jobsPwds = r.pwds; innoFileCount = r.innoCount; needBytes = r.need; needExact = r.needExact
-                if (r.direct) directBox.isChecked = true
+                if (r.direct) { directBox.isChecked = true; setAdvanced(true) }
                 if (nameEdit.text.isBlank()) nameEdit.setText(PathUtil.sanitizeDirName(pickName(r.title, r.info.defaultDirName, r.srcRoot ?: dir, r.isos)))
                 refresh()
             }

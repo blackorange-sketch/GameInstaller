@@ -470,6 +470,8 @@ class Installer(private val ctx: Context) {
             InstallState.log("ПОМИЛКА: ${e.javaClass.simpleName}: ${e.message}")
             InstallState.update(running = false, phase = "Помилка", error = e.message ?: e.toString())
         } finally {
+            // недописані файли (.part) після скасування чи збою не повинні лишатися в папці гри
+            try { destDir.walkTopDown().maxDepth(12).filter { it.isFile && it.name.endsWith(".part") }.forEach { it.delete() } } catch (_: Throwable) { }
             stage?.deleteRecursively()
             procs.forEach { it.destroyForcibly() }
             cleanTemp(tmpDir)
