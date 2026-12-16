@@ -292,6 +292,13 @@ class Installer(private val ctx: Context) {
                             synchronized(doneB) { if (pct != lastPct) { lastPct = pct; InstallState.update(percent = pct) } }
                         }
                         InstallState.log("Файлів із контейнера інсталятора: $n")
+                        // порожні папки з розділу [Dirs] (наприклад saves)
+                        var madeDirs = 0
+                        for (dn in setup.dirs) {
+                            val f = File(destDir, dn)
+                            if (!f.exists() && f.canonicalPath.startsWith(destDir.canonicalPath) && f.mkdirs()) madeDirs++
+                        }
+                        if (setup.dirs.isNotEmpty()) InstallState.log("Папки з [Dirs]: ${setup.dirs.size}, створено нових: $madeDirs")
                         if (items.any { it.first.endsWith("rupc.w3speech", ignoreCase = true) }) {
                             File(destDir, "witcher3_voice_ru.txt").writeText(W3.settingsText("russian", "RU"))
                             InstallState.log("Російське озвучення встановлено. Щоб увімкнути: секція [Localization] у user.settings (блок [Localization] у ${File(destDir, "witcher3_voice_ru.txt").path}) або Options → Language")

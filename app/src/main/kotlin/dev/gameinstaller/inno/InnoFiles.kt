@@ -31,6 +31,8 @@ internal fun decodeTitle(b: ByteArray): String {
 class InnoSetup(
     val slicesPerDisk: Int, val compression: Int,
     val files: List<FileEntry>, val data: List<DataEntry>, val title: String = "", val code: ByteArray = ByteArray(0),
+    /** Папки з розділу [Dirs] (порожні теж), відносно {app}. */
+    val dirs: List<String> = emptyList(),
 ) {
     /**
      * Файли, що ставляться в папку гри ({app}) і лежать у самому інсталяторі. Додатково — «патчер GOG» (мовні пакети):
@@ -124,7 +126,13 @@ object InnoFiles {
         repeat(cnt[3]) { repeat(4) { r.bytes() }; winver(r); r.skip(2); r.u64() }
         repeat(cnt[4]) { repeat(5) { r.bytes() }; r.u64(); r.i32(); r.skip(1); winver(r); r.skip(1); r.u64() }
         repeat(cnt[5]) { repeat(6) { r.bytes() }; r.i32(); r.skip(1); winver(r); r.skip(1) }
-        repeat(dirs) { repeat(7) { r.bytes() }; r.u32(); winver(r); r.skip(2); r.skip(1) }
+        val dirNames = ArrayList<String>()
+        repeat(dirs) {
+            val n = r.str()                      // DirName, напр. «{app}\saves»
+            repeat(6) { r.bytes() }; r.u32(); winver(r); r.skip(2); r.skip(1)
+            val m = Regex("""^\{app\}[\\/]+(.+)$""", RegexOption.IGNORE_CASE).find(n.trim())
+            if (m != null && '{' !in m.groupValues[1]) dirNames.add(m.groupValues[1].replace('\\', '/').trimEnd('/'))
+        }
 
         val files = ArrayList<FileEntry>(nFiles)
         repeat(nFiles) {
@@ -150,6 +158,6 @@ object InnoFiles {
             d.skip(8 + 8)                      // timestamp, версія файлу
             data.add(DataEntry(first, offset, foffset, size, csize, sha1, d.flags(9), last))
         }
-        return InnoSetup(spd, compression, files, data, title, code)
+        return InnoSetup(spd, compression, files, data, title, code, dirNames)
     }
 }
