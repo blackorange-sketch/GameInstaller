@@ -187,6 +187,10 @@ class Installer(private val ctx: Context) {
         }
         if (cancelled) throw InterruptedException()
         require(c2 == 0) { "Помилка розпаковки Smart Install Maker (код $c2). Дивіться журнал." }
+        // порожні папки, які створює інсталятор (без файлів усередині)
+        var made = 0
+        for (d in sim.dirs) { val f = File(destDir, d); if (!f.exists() && f.canonicalPath.startsWith(destDir.canonicalPath) && f.mkdirs()) made++ }
+        if (sim.dirs.isNotEmpty()) InstallState.log("Створено порожніх папок: $made (з ${sim.dirs.size} у таблицях)" + if (made > 0) ": " + sim.dirs.take(8).joinToString() else "")
         // перевірка: кожен іменований файл існує й має розмір із таблиці CAB
         InstallState.update(phase = "Перевіряю файли…")
         var bad = 0; var checked = 0

@@ -50,6 +50,8 @@ class SimArchive(
     /** Відносні шляхи файлів за індексом (порожній = пропустити). */
     val paths: List<String>,
     val title: String = "",
+    /** Папки, які інсталятор створює без файлів (за таблицями install/uninstall). */
+    val dirs: List<String> = emptyList(),
 )
 
 object Sim {
@@ -157,6 +159,23 @@ object Sim {
         val paths = names.map { row -> normPath(String(row[1], charset)) }
 
         diag.append("strings=$strings rtOff=$rtOff rtLen=$rtLen cOff=$cOff end=$end nStr=$nStr h95=${sc(95)} h117=${sc(117)} h118=${sc(118)} files=${names.size} lang=$lid\n")
+        for (tn in listOf("install", "uninstall")) tables[tn]?.let { tb ->
+            diag.append("таблиця $tn: ${tb.size} рядків\n")
+            tb.take(10).forEachIndexed { i, row -> diag.append("  $tn[$i] " + row.joinToString(" | ") { String(it, charset).take(60) } + "\n") }
+        }
+        // порожні папки: усі значення таблиць install/uninstall під $InstallPath, схожі на папку (без розширення)
+        val fileSet = paths.filter { it.isNotEmpty() }.toHashSet()
+        val dirSet = LinkedHashSet<String>()
+        for (tn in listOf("install", "uninstall")) tables[tn]?.forEach { row ->
+            for (cell in row) {
+                val c = String(cell, charset)
+                if (!c.contains("@\$&%04")) continue
+                val n = normPath(c)
+                if (n.isEmpty() || n in fileSet) continue
+                if (n.substringAfterLast('/').contains('.')) continue
+                dirSet.add(n)
+            }
+        }
         val raw = sc(117) + sc(118) == 0
         val contentLen = all.total - 0x24 - cOff
         val chunk = sc(95).toLong(); val nch = sc(117); val rest = sc(118).toLong()
@@ -167,7 +186,7 @@ object Sim {
             if (want != contentLen) return null
         } else if (files.size > 1) return null
         return SimArchive(volumes = files, total = all.total, contentOffset = cOff, contentLen = contentLen, rawMode = raw,
-            paths = paths, title = title, chunk = if (chunked) chunk else 0L, chunks = if (chunked) nch else 0, rest = if (chunked) rest else 0L)
+            paths = paths, title = title, dirs = dirSet.toList(), chunk = if (chunked) chunk else 0L, chunks = if (chunked) nch else 0, rest = if (chunked) rest else 0L)
     }
 
     fun normPath(s: String): String {
